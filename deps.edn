@@ -1,0 +1,26 @@
+{:paths ["src" "resources"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.8"}
+        org.clojure/tools.cli {:mvn/version "1.1.230"}
+        org.clojure/tools.logging {:mvn/version "1.3.0"}
+        ch.qos.logback/logback-classic {:mvn/version "1.5.18"}
+        integrant/integrant {:mvn/version "1.0.1"}
+        aero/aero {:mvn/version "1.1.6"}
+        metosin/malli {:mvn/version "0.20.4"}
+        metosin/jsonista {:mvn/version "1.0.2"}
+        hato/hato {:mvn/version "1.0.0"}
+        io.pedestal/pedestal.service {:mvn/version "0.8.5"}
+        io.pedestal/pedestal.jetty {:mvn/version "0.8.5"}
+        org.mongodb/mongodb-driver-sync {:mvn/version "5.17.0"}
+        com.novemberain/langohr {:mvn/version "5.6.0"}
+        dev.brachtendorf/JImageHash {:mvn/version "1.0.0"}}
+ :aliases
+ {:dev {:extra-paths ["dev" "test"]}
+  :test {:extra-paths ["test"]
+         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}
+         :main-opts ["-m" "kaocha.runner"]}
+  :lint {:replace-deps {clj-kondo/clj-kondo {:mvn/version "2025.10.23"}}
+         :main-opts ["-m" "clj-kondo.main" "--lint" "src" "test"]}
+  :fmt {:replace-deps {dev.weavejester/cljfmt {:mvn/version "0.13.1"}}
+        :main-opts ["-m" "cljfmt.main"]}
+  :build {:deps {io.github.clojure/tools.build {:mvn/version "0.10.14"}}
+          :ns-default build}}}

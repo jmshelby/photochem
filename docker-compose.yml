@@ -1,0 +1,69 @@
+name: photochem
+
+x-app: &app
+  build: .
+  image: photochem:latest
+  environment: &app-env
+    MONGO_URI: mongodb://mongo:27017
+    MONGO_DB: ${MONGO_DB:-photochem}
+    RABBIT_URI: amqp://guest:guest@rabbitmq:5672
+    INTERNAL_API_URL: http://api:8080
+    OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    PHOTO_DIR: /data/photos
+    VISITOR_SECRET: ${VISITOR_SECRET:-dev-only-secret-change-me}
+    PHOTOCHEM_PROFILE: ${PHOTOCHEM_PROFILE:-default}
+  volumes:
+    - photos:/data/photos
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    mongo: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+  restart: unless-stopped
+
+services:
+  mongo:
+    image: mongo:9.0.9
+    ports: ["27017:27017"]
+    volumes: [mongo:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports: ["5672:5672", "15672:15672"]
+    volumes: [rabbitmq:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    command: ["api"]
+    ports: ["8080:8080"]
+
+  downloader:
+    <<: *app
+    command: ["downloader", "--concurrency", "4"]
+
+  classifier:
+    <<: *app
+    command: ["classifier", "--lanes", "fast,vlm", "--concurrency", "1"]
+
+  crawler:
+    <<: *app
+    command: ["crawler", "--help"]
+    restart: "no"
+    profiles: ["tools"]
+
+volumes:
+  mongo:
+  rabbitmq:
+  photos:

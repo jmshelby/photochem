@@ -1,0 +1,8 @@
+data
+target
+.cpcache
+.git
+archive
+ui/node_modules
+ui/.shadow-cljs
+ui/resources/public/js
