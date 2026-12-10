@@ -6,11 +6,15 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('ui/package.json') != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: check for ui
+        id: has_ui
+        run: test -f ui/package.json && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "yes=false" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
+        if: steps.has_ui.outputs.yes == 'true'
       - uses: docker/build-push-action@v6
+        if: steps.has_ui.outputs.yes == 'true'
         with:
           context: .
           push: false

@@ -75,7 +75,6 @@ jobs:
 
   ui:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('ui/package.json') != '' }}
     defaults:
       run:
         working-directory: ui
@@ -91,6 +90,13 @@ jobs:
             ~/.m2/repository
             ui/node_modules
           key: ui-${{ hashFiles('ui/package.json', 'ui/shadow-cljs.edn') }}
-      - run: npm install
-      - run: npx shadow-cljs compile test && node target/test.js
-      - run: npx shadow-cljs release app
+      - name: check for ui
+        id: has_ui
+        working-directory: .
+        run: test -f ui/package.json && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "yes=false" >> "$GITHUB_OUTPUT"
+      - if: steps.has_ui.outputs.yes == 'true'
+        run: npm install
+      - if: steps.has_ui.outputs.yes == 'true'
+        run: npx shadow-cljs compile test && node target/test.js
+      - if: steps.has_ui.outputs.yes == 'true'
+        run: npx shadow-cljs release app

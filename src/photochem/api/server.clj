@@ -14,7 +14,7 @@
    {:name ::inject-system
     :enter (fn [ctx] (assoc-in ctx [:request :photochem/sys] sys))}))
 
-(def error-handler
+(def api-error-handler
   (interceptor/interceptor
    {:name ::errors
     :error (fn [ctx ex]
@@ -34,7 +34,7 @@
     (-> (conn/default-connector-map host port)
         (conn/with-default-interceptors :allowed-origins {:allowed-origins (set allowed-origins)
                                                           :creds true})
-        (conn/with-interceptors [error-handler (inject-system sys)])
+        (conn/with-interceptors [api-error-handler (inject-system sys)])
         (conn/with-routes (routes/routes sys)))))
 
 (defn create-connector [sys]
