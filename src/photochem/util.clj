@@ -34,3 +34,7 @@
         :else (try (Double/parseDouble (str/trim (str x))) (catch Exception _ nil))))
 
 (defn remove-nils [m] (into {} (remove (comp nil? val)) m))
+
+(defn distinct-by [f coll]
+  (let [seen (volatile! #{})]
+    (filter (fn [x] (let [k (f x)] (when-not (contains? @seen k) (vswap! seen conj k) true))) coll)))

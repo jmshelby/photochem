@@ -39,7 +39,7 @@
   (when system (ig/halt! system)))
 
 (defmacro with-system
-  "Binds sym to a started system map {:config :mongo :queue ...} and halts it afterwards."
-  [[sym components & [cfg]] & body]
-  `(let [~sym (start (or ~cfg (config/load-config)) ~components)]
+  "(with-system [sys (start cfg components)] body...) — binds the started system and halts it afterwards."
+  [[sym expr] & body]
+  `(let [~sym ~expr]
      (try ~@body (finally (stop ~sym)))))

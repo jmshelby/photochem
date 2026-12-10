@@ -17,8 +17,8 @@
                 "www.redfin.com" 0.4
                 :default 2.0}
          :page-size 200
-         ;; realtor result window cap per search; above this we split by zip
-         :max-results-per-search 2000
+         ;; safety cap on results per search (realtor serves offsets well past 2000)
+         :max-results-per-search 10000
          :photo-size :large}
 
  :classify

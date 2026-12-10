@@ -1,0 +1,29 @@
+;; Named crawl / search areas. :location is the Realtor.com search string; :center [lng lat]
+;; and :radius-km drive the UI map and session pool queries.
+{:areas
+ {"denver"            {:name "Denver" :location "Denver, CO" :center [-104.9903 39.7392] :radius-km 12}
+  "aurora"            {:name "Aurora" :location "Aurora, CO" :center [-104.8319 39.7294] :radius-km 12}
+  "lakewood"          {:name "Lakewood" :location "Lakewood, CO" :center [-105.0814 39.7047] :radius-km 8}
+  "arvada"            {:name "Arvada" :location "Arvada, CO" :center [-105.0875 39.8028] :radius-km 8}
+  "westminster"       {:name "Westminster" :location "Westminster, CO" :center [-105.0372 39.8367] :radius-km 7}
+  "wheat-ridge"       {:name "Wheat Ridge" :location "Wheat Ridge, CO" :center [-105.0772 39.7661] :radius-km 4}
+  "golden"            {:name "Golden" :location "Golden, CO" :center [-105.2211 39.7555] :radius-km 6}
+  "englewood"         {:name "Englewood" :location "Englewood, CO" :center [-104.9878 39.6478] :radius-km 4}
+  "littleton"         {:name "Littleton" :location "Littleton, CO" :center [-105.0166 39.6133] :radius-km 7}
+  "centennial"        {:name "Centennial" :location "Centennial, CO" :center [-104.8772 39.5807] :radius-km 8}
+  "greenwood-village" {:name "Greenwood Village" :location "Greenwood Village, CO" :center [-104.9508 39.6172] :radius-km 4}
+  "lone-tree"         {:name "Lone Tree" :location "Lone Tree, CO" :center [-104.8970 39.5361] :radius-km 4}
+  "highlands-ranch"   {:name "Highlands Ranch" :location "Highlands Ranch, CO" :center [-104.9694 39.5539] :radius-km 6}
+  "castle-pines"      {:name "Castle Pines" :location "Castle Pines, CO" :center [-104.8961 39.4719] :radius-km 5}
+  "castle-rock"       {:name "Castle Rock" :location "Castle Rock, CO" :center [-104.8561 39.3722] :radius-km 8}
+  "parker"            {:name "Parker" :location "Parker, CO" :center [-104.7614 39.5186] :radius-km 8}
+  "broomfield"        {:name "Broomfield" :location "Broomfield, CO" :center [-105.0867 39.9205] :radius-km 7}
+  "thornton"          {:name "Thornton" :location "Thornton, CO" :center [-104.9719 39.8680] :radius-km 8}
+  "erie"              {:name "Erie" :location "Erie, CO" :center [-105.0500 40.0503] :radius-km 6}
+  "louisville"        {:name "Louisville" :location "Louisville, CO" :center [-105.1319 39.9778] :radius-km 4}}
+ :groups
+ {"denver-metro" {:name "Denver metro" :center [-104.9903 39.7392] :radius-km 45
+                  :areas ["denver" "aurora" "lakewood" "arvada" "westminster" "wheat-ridge" "golden"
+                          "englewood" "littleton" "centennial" "greenwood-village" "lone-tree"
+                          "highlands-ranch" "castle-pines" "castle-rock" "parker" "broomfield"
+                          "thornton" "erie" "louisville"]}}}
