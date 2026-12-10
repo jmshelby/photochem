@@ -11,8 +11,7 @@
         io.pedestal/pedestal.service {:mvn/version "0.8.5"}
         io.pedestal/pedestal.jetty {:mvn/version "0.8.5"}
         org.mongodb/mongodb-driver-sync {:mvn/version "5.17.0"}
-        com.novemberain/langohr {:mvn/version "5.6.0"}
-        dev.brachtendorf/JImageHash {:mvn/version "1.0.0"}}
+        com.novemberain/langohr {:mvn/version "5.6.0"}}
  :aliases
  {:dev {:extra-paths ["dev" "test"]}
   :test {:extra-paths ["test" "test/resources"]
