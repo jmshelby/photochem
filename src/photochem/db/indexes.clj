@@ -24,4 +24,5 @@
   ;; sessions
   (db/create-index! mongo :sessions (array-map :visitor_id 1 :updated_at -1))
   (db/create-index! mongo :comparisons (array-map :session_id 1 :shown_at 1))
+  (db/create-index! mongo :comparisons {:token 1})
   :ok)

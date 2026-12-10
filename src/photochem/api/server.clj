@@ -35,7 +35,7 @@
         (conn/with-default-interceptors :allowed-origins {:allowed-origins (set allowed-origins)
                                                           :creds true})
         (conn/with-interceptors [api-error-handler (inject-system sys)])
-        (conn/with-routes (routes/routes sys)))))
+        (conn/with-routes (routes/routes sys) (routes/asset-routes)))))
 
 (defn create-connector [sys]
   (jetty/create-connector (connector-map sys) nil))
