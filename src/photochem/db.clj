@@ -134,12 +134,9 @@
           (persistent! acc))))))
 
 (defn distinct-values [db cname field filter]
-  (let [it (.distinct (coll db cname) ^String (kname field)
-                      ^org.bson.conversions.Bson (->bson (or filter {}))
-                      Object)]
-    (with-open [cur (.iterator it)]
-      (loop [acc (transient [])]
-        (if (.hasNext cur) (recur (conj! acc (<-bson (.next cur)))) (persistent! acc))))))
+  (->> (aggregate db cname [{:$match (or filter {})}
+                            {:$group {:_id (str "$" (kname field))}}])
+       (mapv :_id)))
 
 (defn create-index! [db cname keys & [{:keys [unique? name sparse?]}]]
   (.createIndex (coll db cname)

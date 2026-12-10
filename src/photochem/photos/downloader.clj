@@ -1,6 +1,7 @@
 (ns photochem.photos.downloader
   (:require [clojure.tools.cli :as cli]
             [clojure.tools.logging :as log]
+            [photochem.classify.pipeline :as pipeline]
             [photochem.classify.route :as route]
             [photochem.config :as config]
             [photochem.crawl.http :as http]
@@ -51,7 +52,7 @@
               (do (db/update-one! mongo :photos {:_id photo_id}
                                   {:$set (assoc fields :status "duplicate" :duplicate_of (:_id dup))})
                   :duplicate)
-              (let [lane (route/lane-for (:classify config) photo)]
+              (let [lane (route/lane-for (pipeline/effective-config (:classify config) mongo) photo)]
                 (db/update-one! mongo :photos {:_id photo_id} {:$set (assoc fields :status "downloaded" :lane lane)})
                 (queue/publish! queue (queue/classify-queue lane) {:photo_id photo_id})
                 :downloaded))))))))

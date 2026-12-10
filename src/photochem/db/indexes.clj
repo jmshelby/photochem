@@ -15,7 +15,7 @@
   (db/create-index! mongo :source_listings (array-map :source 1 :source_id 1) {:unique? true})
   (db/create-index! mongo :source_listings {:property_id 1})
   ;; photos
-  (db/create-index! mongo :photos {:source_url 1} {:unique? true})
+  (db/create-index! mongo :photos {:source_url 1} {:unique? true :sparse? true})
   (db/create-index! mongo :photos (array-map :property_id 1 :position 1))
   (db/create-index! mongo :photos (array-map :property_id 1 :classification.category 1))
   (db/create-index! mongo :photos {:status 1})
