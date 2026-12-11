@@ -12,6 +12,7 @@
   (:require [clojure.tools.logging :as log]
             [langohr.basic :as lb]
             [langohr.channel :as lch]
+            [langohr.confirm :as lcf]
             [langohr.consumers :as lc]
             [langohr.core :as rmq]
             [langohr.exchange :as le]
@@ -24,41 +25,54 @@
 (def download-queue "photo.download")
 (defn classify-queue [lane] (str "photo.classify." lane))
 
-(defn connect [{:keys [uri]}]
+(defn connect
+  "queue-prefix (optional) namespaces every queue name, e.g. per test run."
+  [{:keys [uri queue-prefix]}]
   (let [conn (rmq/connect {:uri uri :automatically-recover true})]
     (log/info "Connected to RabbitMQ")
-    {:conn conn :publish-ch (lch/open conn) :declared (atom #{})}))
+    (let [ch (lch/open conn)]
+      ;; publisher confirms: publish! only returns once the broker has the message
+      (lcf/select ch)
+      {:conn conn :publish-ch ch :declared (atom #{}) :prefix (or queue-prefix "")})))
+
+(defn- full [q qname] (str (:prefix q) qname))
 
 (defn close [{:keys [conn]}]
   (when (and conn (rmq/open? conn)) (rmq/close conn)))
 
-(defn declare-queue! [{:keys [publish-ch declared]} qname]
-  (when-not (contains? @declared qname)
-    (le/declare publish-ch exchange "direct" {:durable true})
-    (le/declare publish-ch dlx "direct" {:durable true})
-    (lq/declare publish-ch (str qname ".dlq") {:durable true :exclusive false :auto-delete false})
-    (lq/bind publish-ch (str qname ".dlq") dlx {:routing-key qname})
-    (lq/declare publish-ch qname {:durable true :exclusive false :auto-delete false
-                                  :arguments {"x-dead-letter-exchange" dlx
-                                              "x-dead-letter-routing-key" qname}})
-    (lq/bind publish-ch qname exchange {:routing-key qname})
-    (swap! declared conj qname))
-  qname)
+(defn declare-queue!
+  "Channels are not thread-safe: everything on publish-ch happens under its lock."
+  [{:keys [publish-ch declared] :as q} logical]
+  (when-not (contains? @declared logical)
+    (locking publish-ch
+      (let [qname (full q logical)]
+        (le/declare publish-ch exchange "direct" {:durable true})
+        (le/declare publish-ch dlx "direct" {:durable true})
+        (lq/declare publish-ch (str qname ".dlq") {:durable true :exclusive false :auto-delete false})
+        (lq/bind publish-ch (str qname ".dlq") dlx {:routing-key qname})
+        (lq/declare publish-ch qname {:durable true :exclusive false :auto-delete false
+                                      :arguments {"x-dead-letter-exchange" dlx
+                                                  "x-dead-letter-routing-key" qname}})
+        (lq/bind publish-ch qname exchange {:routing-key qname})
+        (swap! declared conj logical))))
+  logical)
 
 (defn publish!
   ([q qname payload] (publish! q qname payload 1))
   ([{:keys [publish-ch] :as q} qname payload attempt]
    (declare-queue! q qname)
    (locking publish-ch
-     (lb/publish publish-ch exchange qname (u/->json payload)
+     (lb/publish publish-ch exchange (full q qname) (u/->json payload)
                  {:content-type "application/json"
                   :persistent true
-                  :headers {"x-attempt" (int attempt)}}))))
+                  :mandatory true
+                  :headers {"x-attempt" (int attempt)}})
+     (lcf/wait-for-confirms-or-die publish-ch 10000))))
 
 (defn status [{:keys [publish-ch] :as q} qname]
   (declare-queue! q qname)
-  (let [s (lq/status publish-ch qname)
-        d (lq/status publish-ch (str qname ".dlq"))]
+  (let [[s d] (locking publish-ch
+                [(lq/status publish-ch (full q qname)) (lq/status publish-ch (str (full q qname) ".dlq"))])]
     {:queue qname
      :ready (:message-count s)
      :consumers (:consumer-count s)
@@ -66,8 +80,17 @@
 
 (defn purge! [{:keys [publish-ch] :as q} qname]
   (declare-queue! q qname)
-  (lq/purge publish-ch qname)
-  (lq/purge publish-ch (str qname ".dlq")))
+  (locking publish-ch
+    (lq/purge publish-ch (full q qname))
+    (lq/purge publish-ch (str (full q qname) ".dlq"))))
+
+(defn delete-declared!
+  "Deletes every queue this client declared (test teardown)."
+  [{:keys [publish-ch declared] :as q}]
+  (locking publish-ch
+    (doseq [logical @declared
+            n [(full q logical) (str (full q logical) ".dlq")]]
+      (try (lq/delete publish-ch n) (catch Exception _)))))
 
 (defn- attempt-of [^java.util.Map headers]
   (let [v (some-> headers (.get "x-attempt"))]
@@ -108,6 +131,6 @@
       (let [ch (lch/open conn)]
         (lb/qos ch 1)
         (swap! channels conj ch)
-        (lc/subscribe ch qname on-msg {:auto-ack false})))
+        (lc/subscribe ch (full q qname) on-msg {:auto-ack false})))
     (log/info "Consuming" qname "concurrency" concurrency (when max-messages (str "max " max-messages)))
     {:stop stop :done done :processed processed}))

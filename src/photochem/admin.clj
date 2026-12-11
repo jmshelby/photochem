@@ -1,6 +1,7 @@
 (ns photochem.admin
   "admin purge --all | --run-tag TAG   — remove data (Mongo docs, photo files, queues)
    admin stats                         — counts and queue depths
+   admin sweep                         — re-enqueue photos stuck >10 min (lost messages)
    admin mark-stale --days N           — active homes no crawl has seen for N days -> off_market"
   (:require [clojure.java.io :as io]
             [clojure.pprint :as pp]
@@ -9,6 +10,7 @@
             [photochem.db :as db]
             [photochem.db.indexes :as indexes]
             [photochem.photos.store :as store]
+            [photochem.photos.sweep :as sweep]
             [photochem.queue :as queue]
             [photochem.system :as system]))
 
@@ -68,6 +70,7 @@
                         (:run-tag options) (purge-tag! sys (:run-tag options))
                         :else (println "purge needs --all or --run-tag"))
           "stats" (stats sys)
+          "sweep" (println (sweep/sweep! sys {}))
           "mark-stale" (mark-stale! sys (:days options))
           (println "Unknown command" cmd))
         0))))

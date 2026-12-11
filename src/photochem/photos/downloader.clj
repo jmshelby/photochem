@@ -7,6 +7,7 @@
             [photochem.crawl.http :as http]
             [photochem.db :as db]
             [photochem.photos.store :as store]
+            [photochem.photos.sweep :as sweep]
             [photochem.queue :as queue]
             [photochem.sources.registry :as registry]
             [photochem.system :as system]
@@ -79,7 +80,10 @@
                                                    (swap! stats update r (fnil inc 0))))
                                                {:concurrency (:concurrency options)
                                                 :max-messages (:max-messages options)
-                                                :max-attempts (get-in cfg [:rabbit :max-attempts])})]
+                                                :max-attempts (get-in cfg [:rabbit :max-attempts])})
+                ;; long-running service: periodically re-enqueue photos whose message was lost
+                stop-sweep (when-not (:max-messages options) (sweep/start-loop! sys (* 5 60 1000)))]
             @done
+            (some-> stop-sweep (apply []))
             (log/info "Downloader finished" @stats)
             0))))))
