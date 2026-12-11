@@ -86,7 +86,7 @@
   (let [{:keys [options arguments summary errors]} (cli/parse-opts args options)
         cfg (config/load-config)]
     (cond
-      (or (nil? cmd) (:help options)) (do (println (:doc (meta #'photochem.classify.cli)) "\n" summary) 0)
+      (or (nil? cmd) (:help options)) (do (println (:doc (meta (find-ns 'photochem.classify.cli))) "\n" summary) 0)
       errors (do (run! println errors) 2)
       :else
       (system/with-system [sys (system/start cfg #{:mongo :queue})]

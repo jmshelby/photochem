@@ -24,13 +24,19 @@
 (defn mls-key [{:keys [mls]}]
   (when (and (:name mls) (:id mls)) (str (:name mls) ":" (:id mls))))
 
+(defn- front-exterior? [{:keys [source-labels]}]
+  (= "exterior_front" (:category (tax/tag-category source-labels))))
+
 (defn select-photos
-  "Keeps at most n photos, preferring ones tagged as comparable interiors, then original order."
+  "Keeps at most n photos: always one front exterior (revealed with results), then photos
+   tagged as comparable interiors, then the rest — in original order."
   [photos n]
   (if (or (nil? n) (<= (count photos) n))
     photos
-    (let [{interior true other false} (group-by (comp boolean tax/interior-tagged? :source-labels) photos)]
-      (->> (concat interior other) (take n) (sort-by :position) vec))))
+    (let [front (or (first (filter front-exterior? photos)) (first photos))
+          rest-photos (remove #{front} photos)
+          {interior true other false} (group-by (comp boolean tax/interior-tagged? :source-labels) rest-photos)]
+      (->> (concat [front] interior other) (take (max 1 n)) (sort-by :position) vec))))
 
 (defn find-property-id [mongo {:keys [source source-id] :as listing}]
   (or (:property_id (db/find-one mongo :source_listings {:source source :source_id source-id}))

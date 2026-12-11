@@ -6,3 +6,5 @@ archive
 ui/node_modules
 ui/.shadow-cljs
 ui/resources/public/js
+resources/public/assets/js
+resources/public/assets/leaflet

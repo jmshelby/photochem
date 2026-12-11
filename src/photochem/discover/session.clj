@@ -58,6 +58,7 @@
                             {:$unwind "$comparable_categories"}
                             {:$group {:_id "$comparable_categories" :n {:$sum 1}}}])]
     {:count (db/count-docs mongo :properties q)
+     :min_pool (get-in cfg [:discover :min-pool])
      :categories (into (sorted-map) (map (juxt :_id :n)) cats)}))
 
 (defn- money [x] (when x (if (>= x 1e6) (format "$%.1fM" (/ x 1e6)) (format "$%dk" (long (/ x 1000))))))

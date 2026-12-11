@@ -29,11 +29,19 @@
                                            :headers {"Content-Type" "application/json"}
                                            :body (u/->json {:error "internal error"})})))))}))
 
+(def csp
+  (str "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self'; "
+       "object-src 'none'; frame-ancestors 'none'; base-uri 'self'"))
+
 (defn connector-map [sys]
   (let [{:keys [host port allowed-origins]} (get-in sys [:config :http])]
     (-> (conn/default-connector-map host port)
         (conn/with-default-interceptors :allowed-origins {:allowed-origins (set allowed-origins)
-                                                          :creds true})
+                                                          :creds true}
+          :secure-headers {:content-security-policy-settings csp
+                                                         ;; local http deployment: no HSTS
+                           :hsts-settings nil})
         (conn/with-interceptors [api-error-handler (inject-system sys)])
         (conn/with-routes (routes/routes sys) (routes/asset-routes)))))
 
