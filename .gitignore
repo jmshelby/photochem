@@ -1,25 +1,26 @@
-# Compiled Object files, Static and Dynamic libs (Shared Objects)
-*.o
-*.a
-*.so
+# data & secrets — this repo is public
+data/
+.env
+*.env.local
+dumps/
 
-# Folders
-_obj
-_test
+# clojure
+.cpcache/
+.lsp/
+.clj-kondo/.cache/
+.nrepl-port
+target/
+.calva/
 
-# Architecture specific extensions/prefixes
-*.[568vq]
-[568vq].out
+# cljs / node
+node_modules/
+.shadow-cljs/
+resources/public/assets/js/
+resources/public/assets/leaflet/
+ui/target/
 
-*.cgo1.go
-*.cgo2.c
-_cgo_defun.c
-_cgo_gotypes.go
-_cgo_export.*
-
-_testmain.go
-
-*.exe
-*.test
-*.prof
-playground
+# misc
+.DS_Store
+*.log
+test-results/
+playwright-report/

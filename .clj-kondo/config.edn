@@ -1,0 +1,2 @@
+{:lint-as {photochem.system/with-system clojure.core/let}
+ :linters {:unresolved-symbol {:exclude [(io.pedestal.connector/with-routes)]}}}

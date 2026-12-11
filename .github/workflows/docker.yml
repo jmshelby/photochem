@@ -1,0 +1,23 @@
+name: Docker build
+on:
+  pull_request:
+  push:
+    branches: [master]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: check for ui
+        id: has_ui
+        run: test -f ui/package.json && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "yes=false" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.has_ui.outputs.yes == 'true'
+      - uses: docker/build-push-action@v6
+        if: steps.has_ui.outputs.yes == 'true'
+        with:
+          context: .
+          push: false
+          tags: photochem:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

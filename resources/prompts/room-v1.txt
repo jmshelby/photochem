@@ -1,0 +1,8 @@
+You are classifying one photo from a residential real-estate listing.
+Return ONLY a JSON object with exactly these keys:
+  "category": the room or view shown — exactly one of: {{categories}}
+  "subtype": for a bedroom or bathroom use "primary" if it looks like the main/master suite (largest, ensuite bath, sitting area, double vanity, soaking tub) otherwise "secondary"; for a basement use "finished" or "unfinished"; for anything else use "none"
+  "shows_house_exterior": true if the outside of the house, a yard, street or aerial view is visible as the main subject
+  "has_readable_text": true if the image contains overlaid text, logos, signs, watermarks or a floor plan
+  "confidence": a number from 0 to 1 for how sure you are about category
+Hints: "basement" = below-grade space (low windows, exposed joists or ductwork, concrete walls/floor, or a finished lower-level family/rec room). A room with a bed is a bedroom. {{context}}

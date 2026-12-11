@@ -1,0 +1,51 @@
+{:mongo {:uri #or [#env MONGO_URI "mongodb://localhost:27017"]
+         :db #or [#env MONGO_DB "photochem"]}
+ :rabbit {:uri #or [#env RABBIT_URI "amqp://guest:guest@localhost:5672"]
+          :max-attempts 3}
+ :http {:host #or [#env HTTP_HOST "0.0.0.0"]
+        :port #long #or [#env HTTP_PORT 8080]
+        ;; dev UI served by shadow-cljs on another port
+        :allowed-origins ["http://localhost:8280" "http://localhost:8080"]}
+ ;; how workers (possibly on other machines) reach the API to fetch photo bytes
+ :internal-api-url #or [#env INTERNAL_API_URL "http://localhost:8080"]
+ :photos {:dir #or [#env PHOTO_DIR "data/photos"]}
+ :visitor {:secret #or [#env VISITOR_SECRET "dev-only-secret-change-me"]}
+
+ :crawl {:user-agent "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+         ;; requests per second, per host
+         :rate {"www.realtor.com" 0.5
+                "www.redfin.com" 0.4
+                :default 2.0}
+         :page-size 200
+         ;; safety cap on results per search (realtor serves offsets well past 2000)
+         :max-results-per-search 10000
+         :photo-size :large}
+
+ :classify
+ {;; Classifier instances, by id. :backend picks the implementation from the registry.
+  :classifiers
+  {"source-tags" {:backend :source-tags}
+   "stub" {:backend :stub}
+   "ollama/qwen3.5@room-v1" {:backend :ollama
+                             :url #or [#env OLLAMA_URL "http://localhost:11434"]
+                             :model "qwen3.5"
+                             :prompt "prompts/room-v1.txt"
+                             :image-width 480
+                             :timeout-ms 120000}}
+  ;; Ordered pipeline. First step whose :when matches and whose result passes :accept-if wins.
+  ;; :when — :tag-decides (source tag maps to a category that needs no subtype) | :always
+  :pipeline #profile {:default [{:classifier "source-tags" :when :tag-decides}
+                                {:classifier "ollama/qwen3.5@room-v1" :when :always}]
+                      :stub [{:classifier "source-tags" :when :tag-decides}
+                             {:classifier "stub" :when :always}]}
+  ;; queue lane each classifier's work is routed to (different machines can consume different lanes)
+  :lanes {"ollama/qwen3.5@room-v1" "vlm"
+          "stub" "fast"
+          "source-tags" "fast"}
+  :min-confidence 0.55}
+
+ :discover {:pool-size 40
+            :min-pool 4
+            :min-categories 3
+            :target-comparisons-per-house 5
+            :max-comparisons 400}}
