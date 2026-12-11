@@ -99,11 +99,19 @@
             "promote" (let [id (first arguments)]
                         (when-not (get-in cfg [:classify :classifiers id])
                           (throw (ex-info (str "Unknown classifier " id) {})))
-                        (db/update-one! (:mongo sys) :settings {:_id "promoted-classifier"}
-                                        {:$set {:classifier id :at (u/now)}} {:upsert? true})
-                        (println "Promoted" id "— new photos use it; run reclassify to apply to existing ones") 0)
-            "unpromote" (do (db/delete-many! (:mongo sys) :settings {:_id "promoted-classifier"})
-                            (println "Back to config pipeline") 0)
+                        (let [prev (pipeline/promoted (:mongo sys))]
+                          (db/update-one! (:mongo sys) :settings {:_id "promoted-classifier"}
+                                          {:$set {:classifier id :at (u/now)}} {:upsert? true})
+                          (println "Promoted" id "— re-selected active results for"
+                                   (pipeline/reactivate-all! (:mongo sys) (:classify cfg) (remove nil? [id prev]))
+                                   "photos. Photos without its results yet: run reclassify --classifier" id))
+                        0)
+            "unpromote" (let [prev (pipeline/promoted (:mongo sys))]
+                          (db/delete-many! (:mongo sys) :settings {:_id "promoted-classifier"})
+                          (println "Back to config pipeline — re-selected"
+                                   (if prev (pipeline/reactivate-all! (:mongo sys) (:classify cfg) [prev]) 0)
+                                   "photos")
+                          0)
             "list" (do (println "Configured classifiers:" (keys (get-in cfg [:classify :classifiers])))
                        (println "Effective pipeline:" (pipeline/effective-pipeline (:classify cfg) (:mongo sys)))
                        0)

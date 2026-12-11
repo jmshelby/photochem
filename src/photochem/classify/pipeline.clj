@@ -89,6 +89,20 @@
     (db/update-one! mongo :properties {:_id property-id}
                     {:$set {:comparable_categories (vec (sort (remove nil? keys)))}})))
 
+(declare activate!)
+
+(defn reactivate-all!
+  "Re-selects the active result for every photo with a stored result from any of
+   classifier-ids (after promote/unpromote). No model calls. Returns the count."
+  [mongo classify-cfg classifier-ids]
+  (let [ccfg (effective-config classify-cfg mongo)
+        ids (map :_id (db/find-many mongo :photos
+                                    {:classifications.classifier_id {:$in (vec classifier-ids)}
+                                     :status "classified"}
+                                    {:projection {:_id 1}}))]
+    (doseq [id ids] (activate! mongo ccfg id))
+    (count ids)))
+
 (defn activate! [mongo classify-cfg photo-id]
   (let [photo (db/find-by-id mongo :photos photo-id)
         pipeline (:pipeline classify-cfg)

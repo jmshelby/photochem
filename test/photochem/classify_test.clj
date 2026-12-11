@@ -54,3 +54,19 @@
              (:classifier (last (pipeline/effective-pipeline (:classify (tu/cfg)) (tu/mongo))))))
       (is (= "vlm" (get-in (pipeline/effective-config (:classify (tu/cfg)) (tu/mongo))
                            [:lanes "ollama/qwen3.5@room-v1"]))))))
+
+(deftest promote-reselects-stored-results-without-model-calls
+  (db/insert-one! (tu/mongo) :properties {:_id "h1" :comparable_categories []})
+  (add-photo! "b" ["bedroom"] 5)
+  (let [classifiers (registry/create-all (:classify (tu/cfg)))
+        ccfg (:classify (tu/cfg))
+        active #(get-in (db/find-by-id (tu/mongo) :photos "b") [:classification :classifier_id])]
+    (pipeline/classify-photo! tu/*sys* classifiers {:photo_id "b"})
+    (pipeline/classify-photo! tu/*sys* classifiers {:photo_id "b" :classifier "source-tags"})
+    (is (= "stub" (active)) "config pipeline: stub is the catch-all for bedrooms")
+    (db/update-one! (tu/mongo) :settings {:_id "promoted-classifier"} {:$set {:classifier "source-tags"}} {:upsert? true})
+    (is (= 1 (pipeline/reactivate-all! (tu/mongo) ccfg ["source-tags"])))
+    (is (= "source-tags" (active)) "promoted classifier's stored result becomes active")
+    (db/delete-many! (tu/mongo) :settings {})
+    (pipeline/reactivate-all! (tu/mongo) ccfg ["source-tags"])
+    (is (= "stub" (active)) "unpromote rolls back")))
