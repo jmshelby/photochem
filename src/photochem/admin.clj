@@ -1,6 +1,7 @@
 (ns photochem.admin
   "admin purge --all | --run-tag TAG   — remove data (Mongo docs, photo files, queues)
-   admin stats                         — counts and queue depths"
+   admin stats                         — counts and queue depths
+   admin mark-stale --days N           — active homes no crawl has seen for N days -> off_market"
   (:require [clojure.java.io :as io]
             [clojure.pprint :as pp]
             [clojure.tools.cli :as cli]
@@ -37,6 +38,13 @@
              (db/delete-many! mongo :source_listings {:property_id {:$in pids}}) "source listings,"
              (db/delete-many! mongo :properties {:_id {:$in pids}}) "properties for run tag" tag)))
 
+(defn mark-stale! [{:keys [mongo]} days]
+  (let [cutoff (.minus (java.time.Instant/now) (java.time.Duration/ofDays days))
+        {:keys [modified]} (db/update-many! mongo :properties
+                                            {:status "active" :last_seen {:$lt cutoff}}
+                                            {:$set {:status "off_market"}})]
+    (println "Marked" modified "properties off_market (not seen in" days "days)")))
+
 (defn stats [{:keys [mongo queue]}]
   (let [group (fn [coll field] (into (sorted-map) (map (juxt :_id :n))
                                      (db/aggregate mongo coll [{:$group {:_id (str "$" field) :n {:$sum 1}}}])))]
@@ -47,7 +55,8 @@
                 :sessions (db/count-docs mongo :sessions {})
                 :queues (mapv #(queue/status queue %) queues)})))
 
-(def options [[nil "--all" "Purge everything"] [nil "--run-tag TAG" "Purge one tagged run"] ["-h" "--help"]])
+(def options [[nil "--all" "Purge everything"]
+              [nil "--days N" "Days for mark-stale" :default 3 :parse-fn parse-long] [nil "--run-tag TAG" "Purge one tagged run"] ["-h" "--help"]])
 
 (defn run [[cmd & args]]
   (let [{:keys [options summary]} (cli/parse-opts args options)]
@@ -59,5 +68,6 @@
                         (:run-tag options) (purge-tag! sys (:run-tag options))
                         :else (println "purge needs --all or --run-tag"))
           "stats" (stats sys)
+          "mark-stale" (mark-stale! sys (:days options))
           (println "Unknown command" cmd))
         0))))

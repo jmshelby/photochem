@@ -1,6 +1,8 @@
 # ---- UI build ----
 FROM node:22-bookworm-slim AS ui
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless && rm -rf /var/lib/apt/lists/*
+# shadow-cljs 3 needs Java 21+
+COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk PATH="/opt/java/openjdk/bin:${PATH}"
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json* ./
 RUN mkdir -p /resources/public/assets && (npm ci || npm install)

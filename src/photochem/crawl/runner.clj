@@ -13,7 +13,8 @@
   (concat
    (when area
      (or (seq (for [[id a] (areas/resolve-areas area)]
-                {:label id :kind :location :query {:location (:location a)}}))
+                {:label id :kind :location
+                 :query {:location (:location a) :center (:center a) :radius-km (:radius-km a)}}))
          (throw (ex-info (str "Unknown area " area) {}))))
    (when location [{:label location :kind :location :query {:location location}}])
    (for [z zip] {:label z :kind :zip :query {:zip z}})
