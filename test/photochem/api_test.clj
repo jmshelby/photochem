@@ -101,3 +101,15 @@
           (is (= 3 (count (:top_matches_preview s))))))
       (testing "too-small pool is rejected"
         (is (= 422 (:status (req conn :post "/api/sessions" :token token-a :body {:area "golden"}))))))))
+
+(deftest same-origin-requests-pass-cors-from-any-hostname
+  (let [conn (server/create-connector tu/*sys*)
+        call (fn [origin host]
+               (:status (pt/response-for conn :post "/api/sessions"
+                                         :headers {"content-type" "application/json"
+                                                   "origin" origin "host" host}
+                                         :body (u/->json {:area "parker"}))))]
+    (is (not= 403 (call "https://abc.trycloudflare.com" "abc.trycloudflare.com"))
+        "app served via a tunnel/domain calls its own API")
+    (is (= 403 (call "https://evil.example" "abc.trycloudflare.com"))
+        "other origins are still rejected")))

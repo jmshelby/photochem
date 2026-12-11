@@ -1,5 +1,6 @@
 (ns photochem.api.server
-  (:require [clojure.tools.cli :as cli]
+  (:require [clojure.string :as str]
+            [clojure.tools.cli :as cli]
             [clojure.tools.logging :as log]
             [io.pedestal.connector :as conn]
             [io.pedestal.http.jetty :as jetty]
@@ -34,9 +35,22 @@
        "img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self'; "
        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'"))
 
+(def same-origin
+  "Same-origin requests aren't CORS: when Origin matches the Host header (e.g. the app served
+   through a tunnel or a domain), drop Origin so the allow-list only governs cross-origin dev."
+  (interceptor/interceptor
+   {:name ::same-origin
+    :enter (fn [ctx]
+             (let [{:strs [origin host]} (get-in ctx [:request :headers])
+                   origin-host (some->> origin (re-find #"^[a-z]+://([^/]+)") second)]
+               (cond-> ctx
+                 (and origin-host host (= (str/lower-case origin-host) (str/lower-case host)))
+                 (update-in [:request :headers] dissoc "origin"))))}))
+
 (defn connector-map [sys]
   (let [{:keys [host port allowed-origins]} (get-in sys [:config :http])]
     (-> (conn/default-connector-map host port)
+        (conn/with-interceptors [same-origin])
         (conn/with-default-interceptors :allowed-origins {:allowed-origins (set allowed-origins)
                                                           :creds true}
           :secure-headers {:content-security-policy-settings csp
