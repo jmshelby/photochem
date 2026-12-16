@@ -5,7 +5,7 @@
     "watch": "shadow-cljs watch app",
     "release": "shadow-cljs release app",
     "test": "shadow-cljs compile test && node target/test.js",
-    "postinstall": "mkdir -p ../resources/public/assets/leaflet && cp -R node_modules/leaflet/dist/leaflet.css node_modules/leaflet/dist/images ../resources/public/assets/leaflet/"
+    "postinstall": "mkdir -p public/assets/leaflet && cp -R node_modules/leaflet/dist/leaflet.css node_modules/leaflet/dist/images public/assets/leaflet/"
   },
   "devDependencies": {
     "shadow-cljs": "3.6.0"

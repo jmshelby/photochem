@@ -7,7 +7,7 @@ dumps/
 # clojure
 .cpcache/
 .lsp/
-.clj-kondo/.cache/
+backend/.clj-kondo/.cache/
 .nrepl-port
 target/
 .calva/
@@ -15,8 +15,8 @@ target/
 # cljs / node
 node_modules/
 .shadow-cljs/
-resources/public/assets/js/
-resources/public/assets/leaflet/
+ui/public/assets/js/
+ui/public/assets/leaflet/
 ui/target/
 
 # misc
