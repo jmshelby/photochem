@@ -9,7 +9,7 @@ The goal is a better way for people to shop for and find the home they love most
 - The houses stay anonymous while comparing: no exteriors, no details, so their choices aren't biased by curb appeal or price.
 - At the end, their choices are aggregated into a ranking of the houses they liked most. Only then are the exterior photo and listing details revealed.
 
-Supporting pieces: crawler → MongoDB → a decoupled, queue-driven, pre-trained image classifier → Pedestal API → ClojureScript UI. Everything runs locally with Docker Compose; there are no cloud plans.
+Supporting pieces: crawler → MongoDB → a decoupled, queue-driven, pre-trained image classifier → Pedestal API → ClojureScript UI. Everything runs locally with Docker Compose for now; the plan for moving to AWS is in [docs/aws/](aws/README.md).
 
 ## Stack
 - **Backend**: Clojure (deps.edn, one repo with several entrypoints).

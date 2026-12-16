@@ -1,0 +1,55 @@
+# Crawl probe: do the listing sources answer AWS IPs?
+
+Probed 2026-12-15, to decide whether the crawler can run on Lambda or has to run from home (hq-mine-1).
+
+**Result: yes.** Realtor.com and Redfin answered every request from Lambda in `us-east-1` and `us-west-2`
+exactly like they do from home: same status codes, same response sizes, no captcha or block markers. The
+crawler can run in AWS. The home fallback stays documented in iteration 2 in case that changes.
+
+## How it was run
+
+A throwaway Python Lambda (`photochem-probe`, stdlib only, tagged `project=photochem`) sent the same requests
+and headers as `sources/realtor.clj` and `sources/redfin.clj`, for Parker, CO. It ran three times per region, 20
+seconds apart, plus once from home as a baseline. The function, its log groups and its role were deleted
+afterwards. The script is [crawl-probe.py](crawl-probe.py). Run it with `python3 crawl-probe.py` to re-probe from any
+machine, or zip it as `probe.py` and deploy it as a Python Lambda (handler `probe.handler`, 90 s timeout) to re-check from AWS.
+
+Requests made each time:
+1. Realtor GraphQL `home_search`: a full page with photos and tags (50 results).
+2. Realtor GraphQL, ids-only "inventory" query: `property_id status list_price last_update_date`, 200 results.
+3. Realtor GraphQL sorted by `last_update_date desc`.
+4. One Realtor photo (`rdcpix.com`, 1280 px).
+5. Redfin `stingray/api/gis` for a bbox around Parker (the same params as `fetch-bbox`, cap 350).
+6. One Redfin photo (`ssl.cdn-redfin.com`).
+
+## Results
+
+| Request | Home | us-east-1 (×3) | us-west-2 (×3) |
+|---|---|---|---|
+| Realtor search page | 200, 277 KB, total 671 | 200, 277 KB, 362–994 ms | 200, 277 KB, 237–405 ms |
+| Realtor ids-only inventory (200) | 200, 22 KB | 200, 22 KB, ~300–400 ms | 200, 22 KB, ~250–280 ms |
+| Realtor sorted by `last_update_date` | 200, works | 200, works | 200, works |
+| Realtor photo | 200, 391 KB | 200, 16–95 ms | 200, 44–78 ms |
+| Redfin gis | 200, 1 MB, 350 homes | 200, 350 homes | 200, 350 homes |
+| Redfin photo | 200, 157 KB | 200 | 200 |
+
+No response contained captcha, PerimeterX, Cloudflare or "access denied" markers.
+
+## Useful findings for iteration 2
+
+- **The ids-only inventory query works.** It costs about 110 bytes per listing, so the whole Denver metro inventory
+  (≈10k listings) is about 50 requests and about 1 MB, compared to about 55 MB for full pages with photos.
+- **Sorting by `last_update_date` works**, so incremental runs can page newest-first and stop at the last watermark.
+- **Realtor's results cap needs care.** Parker alone has 671 listings, and the metro is much bigger, so search
+  units have to stay under the source's offset window. Redfin hit its 350 cap on a single Parker bbox, which is why
+  `search-bbox` already splits into quadrants.
+
+## Caveats
+
+- These were a handful of polite requests. A sustained crawl at the configured rates (0.5 rps Realtor, 0.4 rps
+  Redfin) is a different load pattern, and sites can start blocking at any time. Iteration 2 keeps the 403 circuit
+  breaker and the hq-mine-1 fallback for that reason.
+- Lambda's egress IP stayed the same within each region across the runs. Long crawls may move between IPs. That's
+  probably fine, but worth watching.
+- The probe used Python's HTTP client; the crawler uses Java's (hato). TLS fingerprints differ, so re-check on the
+  first real crawl in iteration 2.
