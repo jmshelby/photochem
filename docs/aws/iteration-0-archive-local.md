@@ -1,30 +1,31 @@
 # Iteration 0: Archive the local stack
 
-Small. It can ship in the same PR as [iteration 1](iteration-1-foundation.md), as long as the goal posts below hold
-when that PR merges.
+**Done.** This doc describes what was built, which is wider than the original plan (see [Changes](#changes-from-the-original-plan)).
 
 ## Goal
 
 The repo keeps the local Docker Compose architecture as read-only reference, the same way `archive/go-2015` keeps
-the original Go crawler, and `src/` is free to change into the AWS version without carrying two backends.
+the original Go crawler, and `backend/` is free to change into the AWS version without carrying two backends.
 
-## Required behaviours
+## Behaviours
 
-- Move these into `archive/local-2026/`:
-  - `docker-compose.yml` and `Dockerfile`;
-  - `src/photochem/db.clj` and `db/indexes.clj` (MongoDB);
-  - `src/photochem/queue.clj` (RabbitMQ);
-  - the shared-volume parts of `photos/store.clj` (the image helpers like `phash-hex`, `hamming` and `resize-jpeg` stay
-    in `src/`, since the downloader still needs them);
-  - the tests that need Mongo or RabbitMQ (`db_test`, `queue_test` and the integration parts of others);
-  - the "Run it" section of the top-level README.
-- Keep `classify/backends/ollama.clj` and `openai_compat.clj` in `src/`. They cost nothing to keep, and the Ollama
-  backend is how 5b compares Bedrock against qwen3.5 on the Mac.
-- `archive/local-2026/README.md` explains what the local stack was, how it ran (copy the old run guide), and that
-  it's no longer maintained.
-- Drop `org.mongodb/mongodb-driver-sync` and `com.novemberain/langohr` from `deps.edn` once iteration 1's replacements
-  are in.
-- Update the top-level README to point at `docs/aws/`, and fix `docs/plan.md`'s "there are no cloud plans" line.
+- **Tag.** `local-2026` is the last version that runs on Docker Compose.
+- **Archive.** `archive/local-2026/` holds these, at their old paths:
+  - `docker-compose.yml`, `Dockerfile` and `build.clj`;
+  - the MongoDB and RabbitMQ layers (`db.clj`, `db/indexes.clj`, `queue.clj`);
+  - every namespace that needs them, directly or not: `system`, `main`, `admin`, `api/*`, `classify/{cli,pipeline,worker}`,
+    `crawl/{cli,runner}`, `discover/session` and `photos/{downloader,sweep}`;
+  - the integration tests and `test_util`;
+  - full copies of the files that were trimmed but stay live (listed in [its README](../../archive/local-2026/README.md)).
+- **Still live in `backend/`.** Only code that stands alone:
+  - the sources, `crawl/http` and `areas`;
+  - the classifier backends (including Ollama, which 5b compares against), registry, taxonomy and VLM helpers;
+  - `discover/{pairing,ranking}`;
+  - the pure rules in `merge.clj` (address normalization, MLS key, photo selection, field precedence);
+  - the image helpers and `rel-path` in `photos/store.clj`.
+- **Layout.** Clojure code is in `backend/` and the UI with its static files is in `ui/`. CDK goes in `infra/` in iteration 1.
+- **Removed.** The MongoDB and RabbitMQ dependencies, the `:build` alias, the `:integration` test suite and its CI job, and
+  `.github/workflows/docker.yml`.
 
 ## Out of scope
 
@@ -32,12 +33,18 @@ Any new AWS code; that's iteration 1.
 
 ## Goal posts
 
+Clojure commands run from `backend/`.
+
 1. `archive/local-2026/README.md` exists and explains the old stack and how it ran.
-2. `clojure -M:test unit` passes.
-3. `grep -r "photochem.db\b\|langohr\|mongodb" src/` finds nothing.
-4. `clojure -M:lint` passes (or only flags the archive, which lint should exclude).
+2. `clojure -M:test unit` passes, and every namespace in `src/` loads.
+3. `grep -rnE "photochem\.(db|queue|system)\b|langohr|mongodb" src test resources deps.edn` finds nothing.
+4. `clojure -M:lint` passes.
+5. The UI tests and release build pass, writing to `ui/public/`.
 
-## Notes
+## Changes from the original plan
 
-- Don't edit the archive after it's created, except its README.
-- `.github/workflows/docker.yml` builds the Compose image. Remove it here, or replace it in iteration 1.
+- **More files archived.** The plan moved only the MongoDB and RabbitMQ layers, but 12 other namespaces depend on them, so
+  `src/` wouldn't have loaded. Those are archived too, and each iteration ports back what it needs. Until iteration 4,
+  `master` has no runnable app.
+- **Repo reorganized.** `backend/` and `ui/` were split now, so iteration 1 writes its CDK paths and CI only once.
+- **Local data deleted.** The stack's Docker volumes are gone. The cloud starts empty, so nothing needed them.
