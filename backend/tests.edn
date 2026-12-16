@@ -1,0 +1,6 @@
+#kaocha/v1
+{:tests [{:id :unit
+          :test-paths ["test"]
+          :skip-meta [:integration]}]
+ :reporter kaocha.report/dots
+ :color? true}

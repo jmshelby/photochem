@@ -15,15 +15,13 @@ later iteration builds on them.
 
 | # | Iteration | What you can do when it's done | Status |
 |---|---|---|---|
-| 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference | Not started |
+| 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference; the repo is split into `backend/` and `ui/` | Done |
 | 1 | [Foundation](iteration-1-foundation.md) | Per-PR preview stages deploy; the DynamoDB table and the Clojure store layer are proven by integration tests | Not started |
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | Not started |
 | 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
 | 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
 | 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms, basements and Redfin homes get classified by a vision model at a capped cost | Not started |
 | 6 | [Operations and hardening](iteration-6-operations.md) | Alarms, a dashboard, backups tested, a known cost per day | Not started |
-
-Iteration 0 is small and can ship in the same PR as iteration 1.
 
 Background research:
 - [crawl-probe.md](crawl-probe.md): Realtor.com and Redfin both answer normally from AWS IPs (probed December 2026).
@@ -69,6 +67,11 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 
 ## Conventions for every iteration
 
+- **Layout.** Clojure is in `backend/` (run `clojure` commands from there), the UI and its static files are in `ui/`, and CDK
+  goes in `infra/`.
+- **Code paths in these docs.** A path like `merge.clj` or `api/routes.clj` is under `backend/src/photochem/`. If it isn't
+  there, or a function is missing from it, it hasn't been ported yet: look in `archive/local-2026/src/photochem/`.
+- **Porting.** Copy files out of the archive and change the copy. Never edit or move the archive.
 - **Testing.** Development runs against deployed stages (Rexoner's model, no local AWS emulation). Unit tests stay
   pure Clojure (`clojure -M:test unit`). Integration tests read `PHOTOCHEM_STAGE` and hit the deployed table, queues
   and buckets.

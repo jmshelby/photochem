@@ -19,7 +19,7 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 ### Regions, not town lists
 
 - A region is defined once by its geometry: a center and radius, or a polygon. `denver-metro` in
-  `resources/areas.edn` already has a center of [-104.99, 39.74] and a 45 km radius.
+  `backend/resources/areas.edn` already has a center of [-104.99, 39.74] and a 45 km radius.
 - The crawler works out its own search units inside the region. Nobody lists the 20 towns.
 - Sources cap results per search (Realtor's offset window, Redfin's `num_homes` of 350), so units have to be small
   enough to stay under the cap. Redfin already handles this by splitting a bbox into quadrants when the cap is hit
@@ -119,7 +119,7 @@ Photo downloads, classification, the UI, regions beyond Denver metro (the design
   over the cap.
 - **Merge.** Port `merge.clj` to the store with one `TransactWriteItems` for property + source listing + guards, and
   run the near-match through GSI4 (see [iteration 1](iteration-1-foundation.md)).
-- **Tests.** The recorded Realtor fixture (`test/resources/fixtures/realtor-parker.json`) plus hand-made inventory
+- **Tests.** The recorded Realtor fixture (`backend/test/resources/fixtures/realtor-parker.json`) plus hand-made inventory
   fixtures can drive goal posts 3–5 on a preview stage with no network.
 - **Local admin.** `AWS_PROFILE=photochem PHOTOCHEM_STAGE=pr-<n> photochem crawler ...` starts a run, or runs it
   inline with `--local`, which is also the hq-mine-1 fallback. `admin purge --run-tag` uses GSI2.

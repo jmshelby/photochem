@@ -71,12 +71,14 @@ Notes on the layout:
 The iteration's PR must include an **access pattern table**: every current `db/` call site (about 60, across
 `merge.clj`, `classify/pipeline.clj`, `classify/cli.clj`, `discover/session.clj`, `api/routes.clj`,
 `api/visitor.clj`, `photos/downloader.clj`, `photos/sweep.clj`, `crawl/runner.clj`, `admin.clj`) next to the key or
-index that serves it. If a pattern doesn't fit, change the table here and in this doc before building on it.
+index that serves it. The call sites are in `archive/local-2026/src/photochem/`. If a pattern doesn't fit, change the
+table here and in this doc before building on it.
 
 ### Clojure on Lambda
 
-- One uberjar (`build.clj`), with a Lambda handler namespace per role under `photochem.aws.handlers.*`
-  (`RequestStreamHandler` via `gen-class`, or a small runtime library if it's lighter).
+- One uberjar, with a Lambda handler namespace per role under `photochem.aws.handlers.*`
+  (`RequestStreamHandler` via `gen-class`, or a small runtime library if it's lighter). Start from the archive's
+  `build.clj`, and add the `:build` alias back to `backend/deps.edn`.
 - The Java 21 runtime with SnapStart on a published version and alias. Initialize the integrant system (store
   client, config) during init so SnapStart captures it.
 - This iteration deploys two functions: `health` (reads a `SETTING#` item and returns OK) and a test-only
@@ -90,11 +92,11 @@ index that serves it. If a pattern doesn't fit, change the table here and in thi
   `aws-api`; pick one and write down why.
 - An attribute codec (Clojure maps ↔ `AttributeValue`), like `db.clj`'s `->bson`/`<-bson`, with unit tests for
   numbers, instants, nested maps and sets.
-- Integrant: `system.clj` gets a `:store` component instead of `:mongo` (and `:queue` goes away until iterations 2–3
-  add SQS).
+- Integrant: port `system.clj` from the archive with a `:store` component instead of `:mongo` (and `:queue` goes away
+  until iterations 2–3 add SQS).
 - Port the call sites to the store layer as far as needed for the goal posts. Iterations 2–4 port the rest as they
-  touch each area. Code that doesn't compile yet because its role is ported later can stay behind its role's handler
-  until then.
+  touch each area. Code whose role comes later stays in the archive until then, so everything in `backend/src/` always
+  loads. `merge.clj` is live with only its pure rules; the matching and upsert functions are in the archive's copy.
 
 ### CI and stages
 
@@ -105,7 +107,8 @@ index that serves it. If a pattern doesn't fit, change the table here and in thi
   - there are no AWS keys in the repo.
 - CI runs `clojure -M:test unit`, `clojure -M:lint`, `cdk synth --strict` with cdk-nag, and after deploying a
   preview, the store integration tests against it.
-- Retire `.github/workflows/docker.yml` (or repoint it) with iteration 0.
+- Iteration 0 removed the integration tests with MongoDB. Add the `:integration` suite back to `backend/tests.edn`, along
+  with its CI job.
 
 ## Out of scope
 
