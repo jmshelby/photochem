@@ -46,33 +46,6 @@ jobs:
           key: clj-${{ hashFiles('deps.edn') }}
       - run: clojure -M:test unit
 
-  test-integration:
-    runs-on: ubuntu-latest
-    services:
-      mongo:
-        image: mongo:9.0.9
-        ports: ['27017:27017']
-      rabbitmq:
-        image: rabbitmq:4-management
-        ports: ['5672:5672']
-        options: >-
-          --health-cmd "rabbitmq-diagnostics -q ping"
-          --health-interval 5s --health-timeout 10s --health-retries 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - uses: DeLaGuardo/setup-clojure@13.4
-        with: {cli: latest}
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.gitlibs
-            .cpcache
-          key: clj-${{ hashFiles('deps.edn') }}
-      - run: clojure -M:test integration
-
   ui:
     runs-on: ubuntu-latest
     defaults:

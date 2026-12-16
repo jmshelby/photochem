@@ -1,26 +1,13 @@
 (ns photochem.photos.store
-  "Content-addressed photo storage on a local/shared volume + image helpers."
-  (:require [clojure.java.io :as io])
+  "Content-addressed photo paths + image helpers."
   (:import (java.awt RenderingHints)
            (java.awt.image BufferedImage)
-           (java.io ByteArrayInputStream ByteArrayOutputStream File)
+           (java.io ByteArrayInputStream ByteArrayOutputStream)
            (javax.imageio ImageIO)))
 
 (set! *warn-on-reflection* true)
 
 (defn rel-path [^String sha] (str (subs sha 0 2) "/" sha ".jpg"))
-
-(defn file-for ^File [dir rel] (io/file dir rel))
-
-(defn save! [dir ^String sha ^bytes bs]
-  (let [rel (rel-path sha)
-        f (file-for dir rel)]
-    (when-not (.exists f)
-      (io/make-parents f)
-      (let [tmp (File. (str (.getPath f) ".tmp"))]
-        (io/copy bs tmp)
-        (.renameTo tmp f)))
-    rel))
 
 (defn read-image ^BufferedImage [^bytes bs]
   (or (ImageIO/read (ByteArrayInputStream. bs))
