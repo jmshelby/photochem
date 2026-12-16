@@ -8,7 +8,8 @@ and lets you compare two anonymous homes room-by-room. Your choices are aggregat
 a ranking of your top matches.
 
 Design: [docs/plan.md](docs/plan.md) · Sources: [docs/sources.md](docs/sources.md) ·
-Verification bugs: [docs/verification-log.md](docs/verification-log.md)
+Verification bugs: [docs/verification-log.md](docs/verification-log.md) ·
+Moving to AWS: [docs/aws/](docs/aws/README.md)
 
 ## Run it
 

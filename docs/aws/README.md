@@ -1,0 +1,92 @@
+# photochem on AWS
+
+This folder is the plan for moving photochem from the local Docker Compose stack (MongoDB, RabbitMQ, a
+shared photo volume, Ollama on the Mac) to pay-per-use AWS. The work is split into iterations. Each one
+is meant to be picked up by a fresh Claude Code session, built, deployed and checked against its goal
+posts on its own, without needing the conversation that produced this plan.
+
+The iteration docs say what has to be true when an iteration is done (goal, required behaviours, goal
+posts). They mostly leave the how to the session that implements it. Where we already have a good lead
+it is written down as a "suggested approach", which the implementing session is free to change. The one
+exception is iteration 1, which fixes the table keys and the account isolation up front, since every
+later iteration builds on them.
+
+## Iterations
+
+| # | Iteration | What you can do when it's done | Status |
+|---|---|---|---|
+| 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference | Not started |
+| 1 | [Foundation](iteration-1-foundation.md) | Per-PR preview stages deploy; the DynamoDB table and the Clojure store layer are proven by integration tests | Not started |
+| 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | Not started |
+| 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
+| 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
+| 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms, basements and Redfin homes get classified by a vision model at a capped cost | Not started |
+| 6 | [Operations and hardening](iteration-6-operations.md) | Alarms, a dashboard, backups tested, a known cost per day | Not started |
+
+Iteration 0 is small and can ship in the same PR as iteration 1.
+
+Background research:
+- [crawl-probe.md](crawl-probe.md): Realtor.com and Redfin both answer normally from AWS IPs (probed December 2026).
+- [classifier-options.md](classifier-options.md): Bedrock vs a GPU Lambda for the room classifier, with costs.
+
+## Decisions so far
+
+- **Language.** App code stays Clojure, running on the Java 21 Lambda runtime with SnapStart. Infrastructure is CDK in
+  TypeScript, patterned on Rexoner's `infra/` (`../project-rexoner/rexoner/infra`).
+- **Replace, don't dual-run.** DynamoDB, SQS and S3 replace MongoDB, RabbitMQ and the photo volume outright. The local
+  stack is archived in iteration 0, the same way `archive/go-2015` was.
+- **No data migration.** The cloud starts empty and the crawler fills it.
+- **Region.** The crawl covers the Denver metro region (defined by its geometry, not a list of towns), keeping up to 20
+  photos per listing and downloading all of them.
+- **Removals stay simple.** A listing not seen for N days (default 3) goes off market.
+- **Classifier.** Model classification comes last. Bedrock goes first (5a). A GPU on Lambda Managed Instances (5b) is
+  built only if the eval or the volume says it's worth it.
+- **Domain.** The custom domain arrives with the API and UI in iteration 4. Which domain is still TBD.
+
+## Account and isolation
+
+photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `us-east-1`, local CLI profile
+`rexoner`). It has to stay completely separate from Rexoner inside that account:
+
+- **Stacks.** `PhotochemShared` is deployed by hand, after showing `cdk diff` and getting an OK. `Photochem-<stage>`
+  (`prod`, `pr-<n>`) deploys only from GitHub Actions. Photochem work never touches `RexonerShared` or any `Rexoner-*`
+  stack.
+- **CDK bootstrap.** Its own, with qualifier `phchem` and toolkit stack `CDKToolkit-Photochem`, so photochem has its
+  own asset bucket, ECR repo and deploy roles instead of sharing Rexoner's.
+- **Deploy role.** `photochem-github-deploy` trusts the account's existing GitHub OIDC provider (owned by
+  `RexonerShared`, imported by ARN, since there can only be one per account) for `repo:jmshelby/photochem:*` only.
+  It may only assume the `cdk-phchem-*` roles.
+- **Permissions boundary.** The CloudFormation execution role and every photochem role get a boundary that limits them
+  to `photochem-*` named or `project=photochem` tagged resources, so a photochem deploy can't change Rexoner.
+- **Admin role.** `photochem-admin` is for local admin and CLI work, used through a `photochem` CLI profile.
+- **Tags.** Everything is tagged `project=photochem` and `stage=<stage>` (`Tags.of(app)`). `project` is turned on as a
+  cost allocation tag.
+- **Names.** Every physical name starts with `photochem-<stage>-`.
+- **Guardrails.** Every photochem Lambda has reserved concurrency so it can't starve Rexoner of the account's 1,000.
+  The budget `photochem-monthly-20` is filtered on `project=photochem`.
+- **Rexoner's docs.** Iteration 1 includes a small PR to Rexoner's `CLAUDE.md` saying the `Photochem*` and
+  `CDKToolkit-Photochem` stacks share the account and should be left alone. That's the only change to that repo.
+
+## Conventions for every iteration
+
+- **Testing.** Development runs against deployed stages (Rexoner's model, no local AWS emulation). Unit tests stay
+  pure Clojure (`clojure -M:test unit`). Integration tests read `PHOTOCHEM_STAGE` and hit the deployed table, queues
+  and buckets.
+- **Stages.** Each PR gets a preview stage, destroyed when the PR closes. `master` deploys `prod`.
+- **Status.** Update the status column above, and record the measured numbers each iteration asks for (latencies,
+  costs, counts) in that iteration's doc.
+- **Handoff.** If an iteration changes something a later one depends on, update the later doc in the same PR.
+- **Pluggability.** Sources and classifiers stay pluggable, as they are today. Discovery sessions must never leak a
+  listing's identity before results.
+
+## Target architecture (rough)
+
+```
+EventBridge schedules ──► crawl (Lambda / orchestration) ──► DynamoDB ◄── API Lambda ◄── CloudFront ◄── phone
+                                                         │        ▲                       │
+                         pending photos query ──► SQS ──► downloader Lambda ──► S3 ───────┘ (photos, UI)
+                                                         │
+                          needs_model query ──► SQS ──► classifier (Bedrock, maybe GPU later)
+```
+
+The exact services per box are up to each iteration. This is only the shape.
