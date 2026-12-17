@@ -1,0 +1,64 @@
+name: Preview
+
+# Every pull request gets its own stage, Photochem-pr-<n>: deployed when it's opened or pushed to,
+# destroyed when it's closed. PRs from forks and Dependabot get no AWS credentials, so no stage.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+# one deploy or destroy of a stage at a time
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  STAGE: pr-${{ github.event.number }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  deploy:
+    if: >-
+      github.event.action != 'closed' && github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/deploy-stage
+        id: deploy
+        with:
+          stage: ${{ env.STAGE }}
+          role: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      - name: Comment on the PR
+        run: |
+          gh pr comment "$NUMBER" --edit-last --create-if-none --body \
+            "Preview stage \`$STAGE\` is deployed from $SHA and healthy. Closing this PR destroys it and its data."
+        env:
+          NUMBER: ${{ github.event.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+
+  destroy:
+    if: >-
+      github.event.action == 'closed' && github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm, cache-dependency-path: infra/package-lock.json}
+      - run: npm ci
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: npx cdk destroy "Photochem-$STAGE" -c "stage=$STAGE" -c withoutJar=true --force
+        working-directory: infra
+      - run: gh pr comment "$NUMBER" --edit-last --create-if-none --body "Preview stage \`$STAGE\` was destroyed, with its data."
+        env:
+          NUMBER: ${{ github.event.number }}

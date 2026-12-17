@@ -1,0 +1,23 @@
+name: Prod
+
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/deploy-stage
+        with:
+          stage: prod
+          role: ${{ vars.AWS_DEPLOY_ROLE_ARN }}

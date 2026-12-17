@@ -1,10 +1,12 @@
 (ns ^:integration photochem.health-test
   (:require [clojure.test :refer [deftest is use-fixtures]]
             [hato.client :as hc]
+            [photochem.aws.handlers.health :as handler]
             [photochem.health :as health]
             [photochem.main :as main]
             [photochem.test-util :as tu]
-            [photochem.util :as u]))
+            [photochem.util :as u])
+  (:import (java.io ByteArrayOutputStream)))
 
 (use-fixtures :once tu/with-store)
 
@@ -15,6 +17,11 @@
         (is (= 200 (:status r)))
         (is (= {:ok true :stage "local"} (u/<-json (:body r)))))
       (finally (main/stop-server server)))))
+
+(deftest the-lambda-writes-its-answer-as-json
+  (let [out (ByteArrayOutputStream.)]
+    (handler/answer tu/*sys* out)
+    (is (= {:ok true :stage "local"} (u/<-json (str out))))))
 
 (deftest health-fails-when-the-table-is-missing
   (is (= {:ok false :stage "local"}

@@ -7,7 +7,7 @@
     "test": "vitest run",
     "cdk": "cdk",
     "check-isolation": "tsx scripts/check-isolation.ts",
-    "synth": "cdk synth --strict --quiet -c account=123456789012 -c alarmEmail=alerts@example.test"
+    "synth": "cdk synth --strict --quiet -c account=123456789012 -c alarmEmail=alerts@example.test && cdk synth --strict --quiet -c account=123456789012 -c stage=prod -c withoutJar=true && cdk synth --strict --quiet -c account=123456789012 -c stage=pr-0 -c withoutJar=true"
   },
   "dependencies": {
     "aws-cdk-lib": "2.279.0",
