@@ -10,15 +10,15 @@
 
 (def ^:private sys (delay (system/start #{:store})))
 
-(defn -init
-  "Lambda creates the handler before SnapStart takes its snapshot. Starting the system and reading
-   once here means a cold start doesn't have to."
-  []
-  (health/check @sys)
-  [[] nil])
-
 (defn answer [sys ^OutputStream out]
   (.write out (.getBytes ^String (u/->json (health/check sys)) "UTF-8")))
+
+(defn -init
+  "Lambda creates the handler before SnapStart takes its snapshot. Answering once here loads
+   everything a request uses, so a cold start doesn't have to."
+  []
+  (answer @sys (OutputStream/nullOutputStream))
+  [[] nil])
 
 (defn -handleRequest [_ _in out _context]
   (answer @sys out))
