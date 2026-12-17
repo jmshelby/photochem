@@ -101,7 +101,7 @@ export class StageStack extends Stack {
       // any folder will do where it's never deployed
       code: lambda.Code.fromAsset(props.jar ?? fileURLToPath(new URL("../bin", import.meta.url))),
       snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
-      memorySize: 1024,
+      memorySize: 1769, // one full CPU; less makes cold starts slower
       timeout: Duration.seconds(30),
       // the account's 1,000 are shared with Rexoner
       reservedConcurrentExecutions: 2,
