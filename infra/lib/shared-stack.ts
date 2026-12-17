@@ -1,7 +1,7 @@
 import {
-  BootstraplessSynthesizer,
   CfnOutput,
   Duration,
+  LegacyStackSynthesizer,
   Stack,
   type StackProps,
   Validations,
@@ -28,7 +28,9 @@ export class SharedStack extends Stack {
     super(scope, id, {
       ...props,
       terminationProtection: true,
-      synthesizer: new BootstraplessSynthesizer(),
+      // deploys with the caller's own credentials; the others, even BootstraplessSynthesizer, use
+      // roles from a bootstrap
+      synthesizer: new LegacyStackSynthesizer(),
     });
     const { account, region } = props.env;
 

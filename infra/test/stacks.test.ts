@@ -26,8 +26,11 @@ const list = <T>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 
 describe("PhotochemShared", () => {
   it("can be deployed before CDK is bootstrapped", () => {
-    // otherwise it has a BootstrapVersion parameter, read from the bootstrap
-    expect(template.toJSON()["Parameters"]).toBeUndefined();
+    expect(template.toJSON()["Parameters"]).toBeUndefined(); // no BootstrapVersion
+    const artifact = app.synth().getStackArtifact("PhotochemShared");
+    expect(artifact.assumeRoleArn).toBeUndefined();
+    expect(artifact.cloudFormationExecutionRoleArn).toBeUndefined();
+    expect(artifact.stackTemplateAssetObjectUrl).toBeUndefined();
     expect(shared.terminationProtection).toBe(true);
   });
 

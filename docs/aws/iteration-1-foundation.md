@@ -15,7 +15,7 @@ everything after it.
 |---|---|---|
 | 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Merged |
 | 2 | Integration tests in the CI pipeline | Merged |
-| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Code built; not deployed yet |
+| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Both stacks deployed and checked; account settings left |
 | 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Not started |
 
 ## Required behaviours
@@ -42,7 +42,7 @@ everything after it.
 
 See the [README](README.md#account-and-isolation) for the rules. This iteration creates them:
 
-- **Order.** `PhotochemShared` uses the bootstrapless synthesizer and is deployed with the `rexoner` profile before
+- **Order.** `PhotochemShared` uses CDK's `LegacyStackSynthesizer`, which needs no bootstrap, and is deployed with the `rexoner` profile before
   bootstrapping, because the bootstrap needs its boundary and execution policy. Workflows can't change it.
 - **Trimmed bootstrap template.** CDK's stock template lets its deploy role delete or unprotect *any* stack in the
   account, and gives its lookup role `ReadOnlyAccess`, which includes Rexoner's tables. The boundary covers neither role. So

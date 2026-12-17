@@ -117,7 +117,7 @@ export function checks(account: string): Check[] {
 }
 
 async function main() {
-  const iam = new IAMClient({ region: REGION });
+  const iam = new IAMClient({ region: REGION, retryMode: "adaptive", maxAttempts: 10 }) // the simulator throttles;
   const account = process.env["AWS_ACCOUNT_ID"] ?? "627931492600";
   let wrong = 0;
   let total = 0;
