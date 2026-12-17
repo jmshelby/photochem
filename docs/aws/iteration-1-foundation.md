@@ -13,8 +13,8 @@ everything after it.
 
 | PR | What | Status |
 |---|---|---|
-| 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Built |
-| 2 | Integration tests in the CI pipeline | Not started |
+| 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Merged |
+| 2 | Integration tests in the CI pipeline | Built |
 | 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Not started |
 | 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Not started |
 

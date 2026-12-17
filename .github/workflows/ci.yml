@@ -52,6 +52,33 @@ jobs:
           key: clj-${{ hashFiles('backend/deps.edn') }}
       - run: clojure -M:test unit
 
+  # starts its own containers and never touches AWS: no credentials, read-only token
+  test-integration:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: DeLaGuardo/setup-clojure@13.4
+        with: {cli: latest}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+            backend/.cpcache
+          key: clj-${{ hashFiles('backend/deps.edn') }}
+      - run: clojure -M:test integration
+      # always the latest release, so say which one this run used
+      - name: emulator version
+        if: always()
+        run: docker run --rm photochem-aws-emulator -v
+
   ui:
     runs-on: ubuntu-latest
     defaults:
