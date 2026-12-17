@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
-import { App } from "aws-cdk-lib";
+import { fileURLToPath } from "node:url";
+import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import { CfnInclude } from "aws-cdk-lib/cloudformation-include";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { SharedStack } from "../lib/shared-stack.js";
@@ -129,6 +131,13 @@ describe("the trimmed bootstrap template", () => {
     .flatMap((r) => [r.Properties["PolicyDocument"], ...(r.Properties["Policies"] ?? []).map((p: any) => p.PolicyDocument)])
     .filter(Boolean)
     .flatMap((d) => d.Statement as Statement[]);
+
+  it("has no references to parts that were trimmed", () => {
+    // throws on the first one it can't resolve
+    new CfnInclude(new Stack(), "Bootstrap", {
+      templateFile: fileURLToPath(new URL("../bootstrap/template.yaml", import.meta.url)),
+    });
+  });
 
   it("only touches photochem's stacks", () => {
     const cfn = statements.filter((s) => list(s.Action).some((a) => a.startsWith("cloudformation:")));

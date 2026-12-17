@@ -47,6 +47,13 @@ Parameters:
     Type: String
     AllowedValues:
       - photochem-boundary
+  ApplyPermissionsBoundaryToAllRoles:
+    Description: Whether to apply the permissions boundary to all bootstrap roles (not just the CloudFormation execution role)
+    Default: "false"
+    Type: String
+    AllowedValues:
+      - "true"
+      - "false"
   BootstrapVariant:
     Type: String
     Default: "photochem: limited to Photochem-* stacks" # photochem: so the stock template can't replace it
