@@ -19,6 +19,9 @@ ui/public/assets/js/
 ui/public/assets/leaflet/
 ui/target/
 
+# cdk
+cdk.out/
+
 # misc
 .DS_Store
 *.log

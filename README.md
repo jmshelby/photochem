@@ -23,7 +23,7 @@ itself comes back with [iteration 4](docs/aws/iteration-4-api-ui.md). The last v
 |---|---|
 | `backend/` | Clojure: storage, listing sources, room classifiers, pairing and ranking |
 | `ui/` | ClojureScript app and its static files (`ui/public/`) |
-| `infra/` | AWS infrastructure in CDK; arrives later in [iteration 1](docs/aws/iteration-1-foundation.md) |
+| `infra/` | [AWS infrastructure in CDK](infra/README.md) |
 | `compose.yml`, `docker/` | Runs the app locally, with AWS Emulator standing in for AWS |
 | `docs/` | Design, research and the AWS plan |
 | `archive/` | Old versions, for reference: the [local Docker stack](archive/local-2026/README.md) and the [2015 Go crawler](archive/go-2015) |
