@@ -7,11 +7,21 @@ CDK for photochem. It shares Rexoner's AWS account, so most of this is about sta
 |---|---|---|
 | `PhotochemShared` | The permissions boundary, the GitHub deploy role, the `photochem-admin` role and the budget | By hand, after showing `cdk diff` and getting an OK |
 | `CDKToolkit-Photochem` | photochem's own CDK bootstrap, from the trimmed `bootstrap/template.yaml` | By hand, once |
-| `Photochem-<stage>` | A stage of the app (next PR) | GitHub Actions only |
+| `Photochem-<stage>` | A stage of the app: `pr-<n>` for each open PR, and `prod` from `master` | GitHub Actions only |
 
 ```sh
 npm ci
 npm test && npm run typecheck && npm run synth   # no AWS credentials needed
+```
+
+`PhotochemShared` is in the app only when no stage is given, so workflows, which always pass `-c stage=<stage>`, never see it. A
+stage needs the backend's jar (`clojure -T:build uber` in `backend/`); `-c withoutJar=true` synthesizes without it.
+
+To look at a stage:
+
+```sh
+aws lambda invoke --profile photochem --function-name photochem-pr-<n>-health --qualifier live /dev/stdout
+aws logs tail --profile photochem /aws/lambda/photochem-pr-<n>-health
 ```
 
 ## By hand, in this order

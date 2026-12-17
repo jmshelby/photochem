@@ -16,7 +16,7 @@ later iteration builds on them.
 | # | Iteration | What you can do when it's done | Status |
 |---|---|---|---|
 | 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference; the repo is split into `backend/` and `ui/` | Done |
-| 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | In progress |
+| 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | Done |
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | Not started |
 | 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
 | 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
@@ -81,6 +81,8 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
   emulator and never AWS. They start the containers they need with Testcontainers; add new ones to `photochem.containers` in
   `backend/test/`. Unit tests (`clojure -M:test unit`) don't need Docker. Deployed stages only get a smoke check.
 - **Stages.** Each PR gets a preview stage, destroyed when the PR closes. `master` deploys `prod`.
+- **Lambdas.** One jar holds every handler. Follow `photochem.aws.handlers.health`: do one complete request while the handler is
+  created, so SnapStart's snapshot has everything loaded, and add the namespace to `backend/build.clj`.
 - **Status.** Update the status column above, and record the measured numbers each iteration asks for (latencies,
   costs, counts) in that iteration's doc.
 - **Handoff.** If an iteration changes something a later one depends on, update the later doc in the same PR.
