@@ -1,5 +1,5 @@
 (ns photochem.main
-  "Runs photochem locally against the AWS emulator: clojure -M:run"
+  "Runs photochem locally against the AWS emulator: docker compose up --build --wait"
   (:require [clojure.tools.logging :as log]
             [io.pedestal.connector :as conn]
             [io.pedestal.http.jetty :as jetty]

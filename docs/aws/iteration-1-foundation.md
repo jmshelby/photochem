@@ -28,13 +28,12 @@ everything after it.
 - **Tests start their own.** The first integration test that needs the emulator starts it with
   [Testcontainers](https://java.testcontainers.org), on a free loopback port, and it's removed when the run ends. Nothing has to
   be started by hand, on a laptop or in CI. `photochem.containers` (in `backend/test/`) is where later iterations add others.
-- **Running the app** (`clojure -M:run`) uses the emulator from `compose.yml`, which stays up between restarts of the app:
-  `docker compose up -d --wait`.
+- **Running the app.** `docker compose up --build --wait` runs the app and its emulator, each in a container. The app shares the
+  emulator's network, so the emulator is still a loopback address to it. Rebuilding the app keeps the emulator and its data.
 - **Limits.**
-  - State is in memory only, and every start has new credentials and a new certificate (for compose, in `.aws-emulator/`,
-    gitignored).
+  - State is in memory only, and every start has new credentials and a new certificate.
   - The image is built from the latest release, as AWS asks, and then kept. To update it, run
-    `docker rmi photochem-aws-emulator` (tests) or `docker compose build --pull --no-cache` (the app). CI always builds it fresh.
+    `docker rmi photochem-aws-emulator` (tests) or `docker compose build --pull --no-cache aws` (the app). CI always builds it fresh.
   - It doesn't enforce IAM, so permissions are only tested on a deployed stage.
 - **No way to reach AWS from a test.** The local stage uses only the emulator's credentials and refuses any endpoint that
   isn't a loopback address.

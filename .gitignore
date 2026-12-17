@@ -24,7 +24,3 @@ ui/target/
 *.log
 test-results/
 playwright-report/
-
-# local AWS emulator: credentials and certificate, new every start
-.aws-emulator/*
-!.aws-emulator/.keep

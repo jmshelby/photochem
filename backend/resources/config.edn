@@ -3,8 +3,8 @@
  :store {:table #join ["photochem-" #ref [:stage]]
          :region "us-east-1"}
  :emulator {:endpoint "https://127.0.0.1:9297"
-            ;; where the emulator leaves its credentials and ca.pem, relative to backend/
-            :dir #or [#env AWS_EMULATOR_DIR "../.aws-emulator"]}
+            ;; where the emulator leaves its credentials and ca.pem; set by compose.yml
+            :dir #env AWS_EMULATOR_DIR}
 
  :http {:host #or [#env HTTP_HOST "0.0.0.0"]
         :port #long #or [#env HTTP_PORT 8080]

@@ -24,29 +24,27 @@ itself comes back with [iteration 4](docs/aws/iteration-4-api-ui.md). The last v
 | `backend/` | Clojure: storage, listing sources, room classifiers, pairing and ranking |
 | `ui/` | ClojureScript app and its static files (`ui/public/`) |
 | `infra/` | AWS infrastructure in CDK; arrives later in [iteration 1](docs/aws/iteration-1-foundation.md) |
-| `compose.yml`, `docker/` | AWS Emulator, the local stand-in for AWS |
+| `compose.yml`, `docker/` | Runs the app locally, with AWS Emulator standing in for AWS |
 | `docs/` | Design, research and the AWS plan |
 | `archive/` | Old versions, for reference: the [local Docker stack](archive/local-2026/README.md) and the [2015 Go crawler](archive/go-2015) |
 
 ## Develop
 
-You need Docker, Java 21+ and the Clojure CLI. No AWS account is needed.
+Running the app only needs Docker, and no AWS account:
+
+```sh
+docker compose up --build --wait   # http://localhost:8080/health; run it again after changing code
+docker compose logs -f app
+docker compose down                # the local AWS forgets everything
+```
+
+The tests also need Java 21+ and the Clojure CLI. The integration tests start and remove the containers they need.
 
 ```sh
 cd backend
 clojure -M:test               # all tests; `clojure -M:test unit` needs no Docker
 clojure -M:lint && clojure -M:fmt check src test
 ```
-
-The integration tests start and remove the containers they need. To run the app, start its local AWS first:
-
-```sh
-docker compose up -d --wait   # forgets everything when it stops
-cd backend
-clojure -M:run                # http://localhost:8080/health
-```
-
-On Linux, start it with `EMULATOR_USER=$(id -u):$(id -g)` so you can read its credentials.
 
 ```sh
 cd ui

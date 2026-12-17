@@ -57,7 +57,7 @@
     (when-not (#{"127.0.0.1" "localhost"} (.getHost uri))
       (throw (ex-info "The emulator endpoint must be a loopback address" {:endpoint endpoint})))
     (when-not (and (.exists ca-file) (.exists credentials))
-      (throw (ex-info "The AWS emulator isn't running. Start it with: docker compose up -d --wait"
+      (throw (ex-info "There's no AWS emulator here. Run the app with: docker compose up --build --wait"
                       {:missing (str ca-file)})))
     (doto builder
       (.endpointOverride uri)
