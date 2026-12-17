@@ -1,4 +1,5 @@
-# Local AWS for development and the integration tests: docker compose up -d --wait
+# Local AWS for running the app (clojure -M:run): docker compose up -d --wait
+# The integration tests don't use this; they start their own.
 # State is in memory only; every start is empty, with new credentials and a new certificate.
 name: photochem-dev
 
@@ -7,8 +8,6 @@ services:
     build: docker/aws-emulator
     # match the host user, so the files written below stay readable (and deletable) on Linux
     user: "${EMULATOR_USER:-1000:1000}"
-    environment:
-      EMULATOR_TELEMETRY: "off"
     ports: ["127.0.0.1:9297:9297"]
     volumes:
       # this run's credentials and ca.pem, read by photochem.store.client
@@ -16,8 +15,3 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "--cacert", "/home/emulator/.aws/emulator/9297/ca.pem", "https://127.0.0.1:9297/__admin/health"]
-      interval: 2s
-      timeout: 5s
-      retries: 30

@@ -22,12 +22,19 @@ everything after it.
 
 ### Local AWS
 
-- **Emulator.** [AWS Emulator](https://github.com/aws/aws-emulator), AWS's own open-source emulator, runs from `compose.yml`:
-  `docker compose up -d --wait`. LocalStack was the other candidate, but it needs an account and token even in CI. DynamoDB Local
+- **Emulator.** [AWS Emulator](https://github.com/aws/aws-emulator), AWS's own open-source emulator, built from
+  `docker/aws-emulator`. LocalStack was the other candidate, but it needs an account and token even in CI. DynamoDB Local
   has no SQS or S3, which iterations 2 and 3 need.
+- **Tests start their own.** The first integration test that needs the emulator starts it with
+  [Testcontainers](https://java.testcontainers.org), on a free loopback port, and it's removed when the run ends. Nothing has to
+  be started by hand, on a laptop or in CI. `photochem.containers` (in `backend/test/`) is where later iterations add others.
+- **Running the app** (`clojure -M:run`) uses the emulator from `compose.yml`, which stays up between restarts of the app:
+  `docker compose up -d --wait`.
 - **Limits.**
-  - State is in memory only, and every start has new credentials and a new certificate (in `.aws-emulator/`, gitignored).
-  - It always builds from the latest release, as AWS asks.
+  - State is in memory only, and every start has new credentials and a new certificate (for compose, in `.aws-emulator/`,
+    gitignored).
+  - The image is built from the latest release, as AWS asks, and then kept. To update it, run
+    `docker rmi photochem-aws-emulator` (tests) or `docker compose build --pull --no-cache` (the app). CI always builds it fresh.
   - It doesn't enforce IAM, so permissions are only tested on a deployed stage.
 - **No way to reach AWS from a test.** The local stage uses only the emulator's credentials and refuses any endpoint that
   isn't a loopback address.

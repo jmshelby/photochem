@@ -76,7 +76,8 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 - **Local first.** Every iteration builds its part to run on a laptop before it touches AWS, then deploys it. `compose.yml`
   runs [AWS Emulator](iteration-1-foundation.md#local-aws) for DynamoDB, SQS, S3 and the rest.
 - **Testing.** `clojure -M:test` runs the unit and integration tests, on a laptop and in CI. Integration tests use the
-  emulator and never AWS. Unit tests (`clojure -M:test unit`) need nothing running. Deployed stages only get a smoke check.
+  emulator and never AWS. They start the containers they need with Testcontainers; add new ones to `photochem.containers` in
+  `backend/test/`. Unit tests (`clojure -M:test unit`) don't need Docker. Deployed stages only get a smoke check.
 - **Stages.** Each PR gets a preview stage, destroyed when the PR closes. `master` deploys `prod`.
 - **Status.** Update the status column above, and record the measured numbers each iteration asks for (latencies,
   costs, counts) in that iteration's doc.

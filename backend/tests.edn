@@ -2,7 +2,7 @@
 {:tests [{:id :unit
           :test-paths ["test"]
           :skip-meta [:integration]}
-         ;; needs the local AWS emulator: docker compose up -d --wait
+         ;; needs Docker; starts the containers it uses (photochem.containers)
          {:id :integration
           :test-paths ["test"]
           :focus-meta [:integration]}]

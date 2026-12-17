@@ -1,5 +1,6 @@
 (ns photochem.test-util
   (:require [photochem.config :as config]
+            [photochem.containers :as containers]
             [photochem.store.client :as client :refer [request]]
             [photochem.store.codec :as codec]
             [photochem.store.table :as table]
@@ -11,10 +12,10 @@
 (def ^:dynamic *sys* nil)
 
 (defn test-config
-  "Always the local emulator, whatever the environment says, with a table of its own."
+  "Always the tests' own emulator, whatever the environment says, with a table of its own."
   []
   (-> (config/load-config :stub)
-      (assoc :stage "local")
+      (assoc :stage "local" :emulator (containers/aws-emulator))
       (assoc-in [:store :table] (str "photochem-test-" (subs (u/uuid) 0 8)))))
 
 (defn with-store

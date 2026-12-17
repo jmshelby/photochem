@@ -33,14 +33,20 @@ itself comes back with [iteration 4](docs/aws/iteration-4-api-ui.md). The last v
 You need Docker, Java 21+ and the Clojure CLI. No AWS account is needed.
 
 ```sh
-docker compose up -d --wait   # local AWS; forgets everything when it stops
 cd backend
-clojure -M:run                # http://localhost:8080/health
 clojure -M:test               # all tests; `clojure -M:test unit` needs no Docker
 clojure -M:lint && clojure -M:fmt check src test
 ```
 
-On Linux, start the emulator with `EMULATOR_USER=$(id -u):$(id -g)` so you can read its credentials.
+The integration tests start and remove the containers they need. To run the app, start its local AWS first:
+
+```sh
+docker compose up -d --wait   # forgets everything when it stops
+cd backend
+clojure -M:run                # http://localhost:8080/health
+```
+
+On Linux, start it with `EMULATOR_USER=$(id -u):$(id -g)` so you can read its credentials.
 
 ```sh
 cd ui
