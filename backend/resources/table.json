@@ -1,0 +1,23 @@
+{
+  "partitionKey": "PK",
+  "sortKey": "SK",
+  "ttlAttribute": "expiresAt",
+  "indexes": [
+    {
+      "name": "GSI1",
+      "partitionKey": "GSI1PK",
+      "sortKey": "GSI1SK",
+      "projection": "INCLUDE",
+      "attributes": ["id", "status", "price", "beds", "baths", "sqft", "property_type", "location", "comparable_categories", "last_seen"]
+    },
+    {"name": "GSI2", "partitionKey": "GSI2PK", "sortKey": "GSI2SK", "projection": "KEYS_ONLY"},
+    {"name": "GSI3", "partitionKey": "GSI3PK", "sortKey": "GSI3SK", "projection": "ALL"},
+    {
+      "name": "GSI4",
+      "partitionKey": "GSI4PK",
+      "sortKey": "GSI4SK",
+      "projection": "INCLUDE",
+      "attributes": ["id", "address", "mls", "location", "sources"]
+    }
+  ]
+}

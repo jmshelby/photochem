@@ -1,6 +1,6 @@
 (ns photochem.merge
   "Pure rules for merging NormalizedListings from any source into one property per house.
-   Matching and upserting need a database: see archive/local-2026 until they're ported."
+   photochem.store does the lookups and writes around them."
   (:require [clojure.string :as str]
             [photochem.classify.taxonomy :as tax]
             [photochem.util :as u]))
@@ -61,3 +61,23 @@
     (if (or (nil? existing) (nil? best) (<= (rank source) best))
       fields
       (into {} (remove (fn [[k _]] (some? (get existing k)))) fields))))
+
+(def match-distance-m 30)
+
+(defn- house-number [line] (second (re-find #"^\s*(\d+[a-zA-Z]?)\b" (or line ""))))
+
+(defn- unit-of [address]
+  (let [line (first (str/split (or (normalize-address address) "") #"\|"))]
+    (second (re-find #"(?:unit|#)\s*(\S+)$" line))))
+
+(defn same-home?
+  "Is a property a few meters away the same home as a listing? Only when it came from another
+   source, has the same house number and unit, and the same MLS number when both have one."
+  [{:keys [source address mls]} property]
+  (let [num (house-number (:line address))
+        theirs (get-in property [:mls :id])]
+    (boolean (and num
+                  (= num (house-number (get-in property [:address :line])))
+                  (= (unit-of address) (unit-of (:address property)))
+                  (not-any? #(= source (:source %)) (:sources property))
+                  (or (nil? (:id mls)) (nil? theirs) (= (:id mls) theirs))))))
