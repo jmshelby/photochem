@@ -13,27 +13,34 @@ Moving to AWS: [docs/aws/](docs/aws/README.md)
 
 ## Status
 
-photochem is moving to AWS one iteration at a time, and **`master` doesn't have a runnable app until
-[iteration 4](docs/aws/iteration-4-api-ui.md)**. The last version that runs locally is the `local-2026` tag;
+photochem is moving to AWS one iteration at a time. Today `master` runs the new storage layer and a health check; the app
+itself comes back with [iteration 4](docs/aws/iteration-4-api-ui.md). The last version that runs locally is the `local-2026` tag;
 [archive/local-2026](archive/local-2026/README.md) explains how to start it.
 
 ## Layout
 
 | Folder | What it is |
 |---|---|
-| `backend/` | Clojure: listing sources, room classifiers, pairing and ranking |
+| `backend/` | Clojure: storage, listing sources, room classifiers, pairing and ranking |
 | `ui/` | ClojureScript app and its static files (`ui/public/`) |
-| `infra/` | AWS infrastructure in CDK; arrives with [iteration 1](docs/aws/iteration-1-foundation.md) |
+| `infra/` | AWS infrastructure in CDK; arrives later in [iteration 1](docs/aws/iteration-1-foundation.md) |
+| `compose.yml`, `docker/` | AWS Emulator, the local stand-in for AWS |
 | `docs/` | Design, research and the AWS plan |
 | `archive/` | Old versions, for reference: the [local Docker stack](archive/local-2026/README.md) and the [2015 Go crawler](archive/go-2015) |
 
 ## Develop
 
+You need Docker, Java 21+ and the Clojure CLI. No AWS account is needed.
+
 ```sh
+docker compose up -d --wait   # local AWS; forgets everything when it stops
 cd backend
-clojure -M:test unit
+clojure -M:run                # http://localhost:8080/health
+clojure -M:test               # all tests; `clojure -M:test unit` needs no Docker
 clojure -M:lint && clojure -M:fmt check src test
 ```
+
+On Linux, start the emulator with `EMULATOR_USER=$(id -u):$(id -g)` so you can read its credentials.
 
 ```sh
 cd ui

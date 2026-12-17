@@ -16,7 +16,7 @@ later iteration builds on them.
 | # | Iteration | What you can do when it's done | Status |
 |---|---|---|---|
 | 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference; the repo is split into `backend/` and `ui/` | Done |
-| 1 | [Foundation](iteration-1-foundation.md) | Per-PR preview stages deploy; the DynamoDB table and the Clojure store layer are proven by integration tests | Not started |
+| 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | In progress |
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | Not started |
 | 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
 | 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
@@ -25,6 +25,7 @@ later iteration builds on them.
 
 Background research:
 - [crawl-probe.md](crawl-probe.md): Realtor.com and Redfin both answer normally from AWS IPs (probed December 2026).
+- [access-patterns.md](access-patterns.md): every query the app makes, and the DynamoDB key or index that serves it.
 - [classifier-options.md](classifier-options.md): Bedrock vs a GPU Lambda for the room classifier, with costs.
 
 ## Decisions so far
@@ -52,8 +53,8 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 - **CDK bootstrap.** Its own, with qualifier `phchem` and toolkit stack `CDKToolkit-Photochem`, so photochem has its
   own asset bucket, ECR repo and deploy roles instead of sharing Rexoner's.
 - **Deploy role.** `photochem-github-deploy` trusts the account's existing GitHub OIDC provider (owned by
-  `RexonerShared`, imported by ARN, since there can only be one per account) for `repo:jmshelby/photochem:*` only.
-  It may only assume the `cdk-phchem-*` roles.
+  `RexonerShared`, imported by ARN, since there can only be one per account) for this repo's `pull_request` and
+  `master` tokens only. It may assume the `cdk-phchem-*` roles and invoke `photochem-*-health`, nothing else.
 - **Permissions boundary.** The CloudFormation execution role and every photochem role get a boundary that limits them
   to `photochem-*` named or `project=photochem` tagged resources, so a photochem deploy can't change Rexoner.
 - **Admin role.** `photochem-admin` is for local admin and CLI work, used through a `photochem` CLI profile.
@@ -72,9 +73,10 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 - **Code paths in these docs.** A path like `merge.clj` or `api/routes.clj` is under `backend/src/photochem/`. If it isn't
   there, or a function is missing from it, it hasn't been ported yet: look in `archive/local-2026/src/photochem/`.
 - **Porting.** Copy files out of the archive and change the copy. Never edit or move the archive.
-- **Testing.** Development runs against deployed stages (Rexoner's model, no local AWS emulation). Unit tests stay
-  pure Clojure (`clojure -M:test unit`). Integration tests read `PHOTOCHEM_STAGE` and hit the deployed table, queues
-  and buckets.
+- **Local first.** Every iteration builds its part to run on a laptop before it touches AWS, then deploys it. `compose.yml`
+  runs [AWS Emulator](iteration-1-foundation.md#local-aws) for DynamoDB, SQS, S3 and the rest.
+- **Testing.** `clojure -M:test` runs the unit and integration tests, on a laptop and in CI. Integration tests use the
+  emulator and never AWS. Unit tests (`clojure -M:test unit`) need nothing running. Deployed stages only get a smoke check.
 - **Stages.** Each PR gets a preview stage, destroyed when the PR closes. `master` deploys `prod`.
 - **Status.** Update the status column above, and record the measured numbers each iteration asks for (latencies,
   costs, counts) in that iteration's doc.

@@ -58,7 +58,7 @@ Model classification, accounts and logins, an admin UI.
 4. `/api/properties` and `/api/stats` aren't publicly reachable.
 5. p95 latency for `next` and `answer` is recorded and meets the target. A cold start is measured and recorded.
 6. A preview stage gets its own working hostname, and closing the PR removes it.
-7. The ported API test suite (`test/photochem/api_test.clj`) passes against the preview stage.
+7. The ported API test suite (`test/photochem/api_test.clj`) passes against the local emulator.
 
 ## Suggested approach (non-binding)
 
