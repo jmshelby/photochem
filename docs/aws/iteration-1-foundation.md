@@ -16,7 +16,7 @@ everything after it.
 | 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Merged |
 | 2 | Integration tests in the CI pipeline | Merged |
 | 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Merged and deployed |
-| 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Not started |
+| 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Merged |
 
 ## Required behaviours
 
@@ -180,6 +180,13 @@ Crawling, queues, S3, the API and the UI. The only Lambda is `health`.
 
 ## Measured (fill in when done)
 
-- SnapStart cold start (health): …
-- Warm latency (health): …
+Health at 1,769 MB on `Photochem-pr-8`, 2026-12-17. Few samples, so treat them as rough.
+
+- SnapStart restore: 0.31–0.92 s (four samples).
+- Cold start as a caller sees it, restore plus the first call: 1.06 s right after a deploy, 0.37 s seven minutes later. The first
+  call is slower than a warm one even after a restore.
+- Without SnapStart, starting takes about 7 s. SnapStart does that once per deploy.
+- Warming up the whole request before the snapshot, not only the table read, cut the first call from 0.76 s to 0.26 s.
+  Going from 1,024 to 1,769 MB made no clear difference.
+- Warm latency: 9 ms median.
 - GPU quota request id: `d060b62d0f5546ffbbc007b9e36dd4b5fI7jzojH` (0 to 4 vCPUs, requested 2026-12-17)

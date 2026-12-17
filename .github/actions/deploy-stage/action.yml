@@ -1,0 +1,44 @@
+name: Deploy a stage
+description: Builds the backend, deploys Photochem-<stage> and checks that it's healthy
+inputs:
+  stage: {description: prod or pr-<n>, required: true}
+  role: {description: ARN of the AWS role to deploy with, required: true}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with: {distribution: temurin, java-version: '21'}
+    - uses: DeLaGuardo/setup-clojure@13.4
+      with: {cli: latest}
+    - uses: actions/setup-node@v4
+      with: {node-version: '22', cache: npm, cache-dependency-path: infra/package-lock.json}
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.gitlibs
+          backend/.cpcache
+        key: clj-build-${{ hashFiles('backend/deps.edn') }}
+    - run: clojure -T:build uber
+      shell: bash
+      working-directory: backend
+    - run: npm ci
+      shell: bash
+      working-directory: infra
+    - uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ inputs.role }}
+        aws-region: us-east-1
+    - name: Deploy
+      shell: bash
+      working-directory: infra
+      env: {STAGE: "${{ inputs.stage }}"}
+      run: npx cdk deploy "Photochem-$STAGE" -c "stage=$STAGE" --require-approval never
+    # reads the table through the Lambda's own role, which the emulator can't check
+    - name: Smoke check
+      shell: bash
+      env: {STAGE: "${{ inputs.stage }}"}
+      run: |
+        aws lambda invoke --function-name "photochem-$STAGE-health" --qualifier live health.json
+        cat health.json; echo
+        jq -e --arg stage "$STAGE" '.ok == true and .stage == $stage' health.json

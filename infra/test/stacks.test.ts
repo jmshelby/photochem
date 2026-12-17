@@ -6,6 +6,7 @@ import { CfnInclude } from "aws-cdk-lib/cloudformation-include";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { SharedStack } from "../lib/shared-stack.js";
+import { StageStack } from "../lib/stage-stack.js";
 
 const account = "123456789012";
 const app = new App();
@@ -119,6 +120,88 @@ describe("the boundary", () => {
     expect(actions).toContain("iam:CreateRole");
     expect(actions.filter((a) => /Policy(Version)?$/.test(a) && /Create|SetDefault/.test(a))).toEqual([]);
     expect(actions).not.toContain("iam:DeleteRolePermissionsBoundary");
+  });
+});
+
+describe("stages", () => {
+  const stage = (name: string) =>
+    new StageStack(new App(), `Photochem-${name}`, {
+      env: { account, region: "us-east-1" },
+      stage: name,
+      jar: undefined,
+    });
+  const previewStack = stage("pr-7");
+  const prodStack = stage("prod");
+  const preview = Template.fromStack(previewStack);
+  const prod = Template.fromStack(prodStack);
+
+  it("are only prod and pr-<n>", () => {
+    for (const bad of ["local", "pr-", "pr-x", "production", "prod-2"]) {
+      expect(() => stage(bad)).toThrow(/stage must be/);
+    }
+  });
+
+  it("cap every role with the boundary", () => {
+    for (const t of [preview, prod]) {
+      const roles = Object.values(t.findResources("AWS::IAM::Role"));
+      expect(roles.length).toBeGreaterThan(0);
+      for (const role of roles) {
+        expect(role["Properties"].PermissionsBoundary).toBe(
+          `arn:aws:iam::${account}:policy/photochem-boundary`,
+        );
+      }
+    }
+  });
+
+  it("build the table the code expects, from the same file the tests use", () => {
+    const table = Object.values(preview.findResources("AWS::DynamoDB::Table"))[0]!["Properties"];
+    expect(table.TableName).toBe("photochem-pr-7");
+    expect(table.BillingMode).toBe("PAY_PER_REQUEST");
+    expect(table.TimeToLiveSpecification).toEqual({ AttributeName: "expiresAt", Enabled: true });
+    expect(table.KeySchema.map((k: any) => k.AttributeName)).toEqual(["PK", "SK"]);
+    expect(
+      table.GlobalSecondaryIndexes.map((i: any) => [
+        i.IndexName,
+        i.KeySchema.map((k: any) => k.AttributeName).join(),
+        i.Projection.ProjectionType,
+      ]),
+    ).toEqual([
+      ["GSI1", "GSI1PK,GSI1SK", "INCLUDE"],
+      ["GSI2", "GSI2PK,GSI2SK", "KEYS_ONLY"],
+      ["GSI3", "GSI3PK,GSI3SK", "ALL"],
+      ["GSI4", "GSI4PK,GSI4SK", "INCLUDE"],
+    ]);
+  });
+
+  it("keep prod's data and throw previews away", () => {
+    prod.hasResource("AWS::DynamoDB::Table", {
+      DeletionPolicy: "Retain",
+      Properties: {
+        DeletionProtectionEnabled: true,
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+      },
+    });
+    preview.hasResource("AWS::DynamoDB::Table", { DeletionPolicy: "Delete" });
+    expect(prodStack.terminationProtection).toBe(true);
+    expect(previewStack.terminationProtection).toBe(false);
+  });
+
+  it("run health with SnapStart behind an alias, and can't starve Rexoner", () => {
+    preview.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "photochem-pr-7-health",
+      SnapStart: { ApplyOn: "PublishedVersions" },
+      ReservedConcurrentExecutions: Match.anyValue(),
+      Environment: { Variables: { PHOTOCHEM_STAGE: "pr-7" } },
+    });
+    preview.hasResourceProperties("AWS::Lambda::Alias", { Name: "live" });
+  });
+
+  it("let health only read single items", () => {
+    const statements = Object.values(preview.findResources("AWS::IAM::Policy")).flatMap(
+      (p) => p["Properties"].PolicyDocument.Statement as Statement[],
+    );
+    const actions = statements.flatMap((s) => list(s.Action));
+    expect(actions.filter((a) => a.startsWith("dynamodb:"))).toEqual(["dynamodb:GetItem"]);
   });
 });
 

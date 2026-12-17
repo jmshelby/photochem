@@ -14,16 +14,19 @@
                                                       software.amazon.awssdk/apache-client
                                                       software.amazon.awssdk/apache5-client]}
         software.amazon.awssdk/url-connection-client {:mvn/version "2.61.2"}
+        com.amazonaws/aws-lambda-java-core {:mvn/version "1.4.1"}
         io.pedestal/pedestal.service {:mvn/version "0.8.5"}
         io.pedestal/pedestal.jetty {:mvn/version "0.8.5"}}
  :aliases
  {:dev {:extra-paths ["dev" "test"]}
+  :build {:deps {io.github.clojure/tools.build {:mvn/version "0.10.14"}}
+          :ns-default build}
   :run {:main-opts ["-m" "photochem.main"]}
   :test {:extra-paths ["test" "test/resources"]
          :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}
                       org.testcontainers/testcontainers {:mvn/version "2.0.5"}}
          :main-opts ["-m" "kaocha.runner"]}
   :lint {:replace-deps {clj-kondo/clj-kondo {:mvn/version "2025.10.23"}}
-         :main-opts ["-m" "clj-kondo.main" "--lint" "src" "test"]}
+         :main-opts ["-m" "clj-kondo.main" "--lint" "src" "test" "build.clj"]}
   :fmt {:replace-deps {dev.weavejester/cljfmt {:mvn/version "0.13.1"}}
         :main-opts ["-m" "cljfmt.main"]}}}
