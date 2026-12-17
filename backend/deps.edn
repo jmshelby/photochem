@@ -8,12 +8,20 @@
         metosin/malli {:mvn/version "0.20.4"}
         metosin/jsonista {:mvn/version "1.0.2"}
         hato/hato {:mvn/version "1.0.0"}
+        ;; the URL-connection client is the lightest one on Lambda, so the bundled ones stay out
+        software.amazon.awssdk/dynamodb {:mvn/version "2.61.2"
+                                         :exclusions [software.amazon.awssdk/netty-nio-client
+                                                      software.amazon.awssdk/apache-client
+                                                      software.amazon.awssdk/apache5-client]}
+        software.amazon.awssdk/url-connection-client {:mvn/version "2.61.2"}
         io.pedestal/pedestal.service {:mvn/version "0.8.5"}
         io.pedestal/pedestal.jetty {:mvn/version "0.8.5"}}
  :aliases
  {:dev {:extra-paths ["dev" "test"]}
+  :run {:main-opts ["-m" "photochem.main"]}
   :test {:extra-paths ["test" "test/resources"]
-         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}
+         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}
+                      org.testcontainers/testcontainers {:mvn/version "2.0.5"}}
          :main-opts ["-m" "kaocha.runner"]}
   :lint {:replace-deps {clj-kondo/clj-kondo {:mvn/version "2025.10.23"}}
          :main-opts ["-m" "clj-kondo.main" "--lint" "src" "test"]}

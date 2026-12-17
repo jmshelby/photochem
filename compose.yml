@@ -1,0 +1,28 @@
+# Runs photochem locally: docker compose up --build --wait
+# The integration tests don't use this; they start their own containers.
+name: photochem-dev
+
+services:
+  app:
+    build: backend
+    # shares the emulator's network, so the emulator is on 127.0.0.1, the only place the local
+    # stage accepts one and a name its certificate covers
+    network_mode: "service:aws"
+    depends_on:
+      aws: {condition: service_healthy, restart: true}
+    environment:
+      AWS_EMULATOR_DIR: /aws-emulator
+    volumes: ["aws-emulator:/aws-emulator:ro"]
+
+  # Local AWS. State is in memory only; every start is empty, with new credentials and a new certificate.
+  aws:
+    build: docker/aws-emulator
+    ports: ["127.0.0.1:8080:8080"] # the app's port; it has no network of its own
+    volumes: ["aws-emulator:/home/emulator/.aws/emulator/9297"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+
+volumes:
+  # this run's credentials and ca.pem, read by photochem.store.client
+  aws-emulator:

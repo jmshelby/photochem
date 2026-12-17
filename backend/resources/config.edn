@@ -1,4 +1,12 @@
-{:http {:host #or [#env HTTP_HOST "0.0.0.0"]
+{;; prod and pr-<n> run on AWS; local uses the emulator from compose.yml
+ :stage #or [#env PHOTOCHEM_STAGE "local"]
+ :store {:table #join ["photochem-" #ref [:stage]]
+         :region "us-east-1"}
+ :emulator {:endpoint "https://127.0.0.1:9297"
+            ;; where the emulator leaves its credentials and ca.pem; set by compose.yml
+            :dir #env AWS_EMULATOR_DIR}
+
+ :http {:host #or [#env HTTP_HOST "0.0.0.0"]
         :port #long #or [#env HTTP_PORT 8080]
         ;; dev UI served by shadow-cljs on another port
         :allowed-origins ["http://localhost:8280" "http://localhost:8080"]}

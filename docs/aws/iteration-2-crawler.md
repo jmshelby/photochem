@@ -117,10 +117,11 @@ Photo downloads, classification, the UI, regions beyond Denver metro (the design
 - **Realtor search units.** Check whether Realtor's GraphQL accepts a bbox or boundary. If it doesn't, derive the
   region's zip codes from a zip-centroid dataset filtered by the region's geometry, and split further only for zips
   over the cap.
-- **Merge.** Port `merge.clj` to the store with one `TransactWriteItems` for property + source listing + guards, and
-  run the near-match through GSI4 (see [iteration 1](iteration-1-foundation.md)).
+- **Merge.** Already done in [iteration 1](iteration-1-foundation.md): `store/upsert-listing!` merges across sources in one
+  transaction. Still to add here: the inventory's `last_seen` bump, marking dropped photos `removed`, and re-checking the
+  20-photo cap when a known listing changes.
 - **Tests.** The recorded Realtor fixture (`backend/test/resources/fixtures/realtor-parker.json`) plus hand-made inventory
-  fixtures can drive goal posts 3–5 on a preview stage with no network.
+  fixtures can drive goal posts 3–5 on the local emulator with no network.
 - **Local admin.** `AWS_PROFILE=photochem PHOTOCHEM_STAGE=pr-<n> photochem crawler ...` starts a run, or runs it
   inline with `--local`, which is also the hq-mine-1 fallback. `admin purge --run-tag` uses GSI2.
 

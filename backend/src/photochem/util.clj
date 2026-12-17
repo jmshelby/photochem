@@ -13,6 +13,11 @@
 (defn now ^Instant [] (Instant/now))
 (defn uuid [] (str (UUID/randomUUID)))
 
+(defn time-id
+  "Random id that sorts by when it was made (to the millisecond)."
+  []
+  (str (format "%012x" (System/currentTimeMillis)) "-" (subs (uuid) 24)))
+
 (defn hex ^String [^bytes bs] (.formatHex (HexFormat/of) bs))
 
 (defn sha256-hex ^String [^bytes bs]
