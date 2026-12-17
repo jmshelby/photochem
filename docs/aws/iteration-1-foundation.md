@@ -15,7 +15,7 @@ everything after it.
 |---|---|---|
 | 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Merged |
 | 2 | Integration tests in the CI pipeline | Merged |
-| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Both stacks deployed and checked; account settings left |
+| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Merged and deployed |
 | 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Not started |
 
 ## Required behaviours
@@ -182,4 +182,4 @@ Crawling, queues, S3, the API and the UI. The only Lambda is `health`.
 
 - SnapStart cold start (health): …
 - Warm latency (health): …
-- GPU quota request id: …
+- GPU quota request id: `d060b62d0f5546ffbbc007b9e36dd4b5fI7jzojH` (0 to 4 vCPUs, requested 2026-12-17)

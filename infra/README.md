@@ -36,6 +36,16 @@ npm run check-isolation   # asks IAM whether any photochem role can reach Rexone
 `alarmEmail` is never committed, because the repository is public. Both bootstrap policy flags are required: the template refuses
 to deploy without them.
 
+The rest of the account setup is done: `project` is an active cost allocation tag, the repository variable
+`AWS_DEPLOY_ROLE_ARN` is set, and day-to-day AWS access goes through `photochem-admin` with this in `~/.aws/config`:
+
+```ini
+[profile photochem]
+source_profile = rexoner
+role_arn = arn:aws:iam::627931492600:role/photochem-admin
+region = us-east-1
+```
+
 ## Letting stages use another AWS service
 
 `lib/boundary.ts` lists everything a stage may touch, by name. To add a service, extend it, redeploy `PhotochemShared` as above, add
