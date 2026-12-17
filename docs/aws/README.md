@@ -17,7 +17,7 @@ later iteration builds on them.
 |---|---|---|---|
 | 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference; the repo is split into `backend/` and `ui/` | Done |
 | 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | Done |
-| 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | Not started |
+| 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | In progress |
 | 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
 | 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
 | 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms, basements and Redfin homes get classified by a vision model at a capped cost | Not started |

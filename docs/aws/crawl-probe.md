@@ -44,6 +44,24 @@ No response contained captcha, PerimeterX, Cloudflare or "access denied" markers
   units have to stay under the source's offset window. Redfin hit its 350 cap on a single Parker bbox, which is why
   `search-bbox` already splits into quadrants.
 
+## Second probe, 2026-12-17
+
+About 20 requests from home, with the crawler's headers, to choose iteration 2's design. All against the Denver metro region
+(center `[-104.99, 39.74]`, 45 km).
+
+- **Realtor accepts a shape.** `home_search(query: {boundary: {type: "Polygon", coordinates: [...]}})` and
+  `nearby: {coordinates: [lng, lat], radius: "28mi"}` both work, so no zip list is needed. The region's bounding box held
+  15,389 listings for sale (13,991 of them houses, condos, townhomes or multi-family).
+- **Limits.** `limit` at most 200, `offset` at most 10,000 (errors past either). A box over 10,000 has to be split.
+- **Details by id.** `query: {property_id: [ids]}` returns full listings with photos and tags. 200 ids returned 204 rows,
+  cut off at 200 (some homes have two listings), so ask for 100 at a time. 1.3 MB and under 1 s for 200.
+- **Duplicates.** 17 of 982 homes in one box appeared twice, as two listings with different `listing_id` and
+  `last_update_date`.
+- **Inventory fields.** `photo_count`, `description { type }`, coordinates, price and `last_update_date` were present on every
+  one of 1,000 entries. About 200 listings changed in the 9 hours before the probe.
+- **Sorting.** `sort: [{field: last_update_date, direction: desc}]` needs the field unquoted. Requests without
+  `operationName` are refused with `Required parameter is missing`.
+
 ## Caveats
 
 - These were a handful of polite requests. A sustained crawl at the configured rates (0.5 rps Realtor, 0.4 rps

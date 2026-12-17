@@ -79,7 +79,7 @@ in `photochem.store.keys`.
 | Photo | `PROP#<pid>` | `PHOTO#<id>` | GSI2 `PHOTO#<id>` / `META` (lookup by id); GSI3 `PSTATUS#<status>` / `<updated_at>#<id>` (work queues; sparse, removed when the photo reaches a final state) |
 | Source listing | `SRC#<source>#<source_id>` | `META` (holds `property_id`, raw fields, `last_seen`) | — |
 | Uniqueness guards | `MLS#<key>`, `ADDR#<normalized>`, `URL#<sha256(url)>`, `SHA#<sha256>`, `TOKEN#<token>` | `GUARD` (holds the owner id) | — |
-| Crawl run | `RUN#<id>` | `META` | GSI1 `RUNS` / `<started_at>` (latest runs) |
+| Crawl run | `RUN#<id>` | `META` | GSI1 `RUNS` / `<started_at>#<id>` (latest runs) |
 | Visitor | `VIS#<id>` | `META` | — |
 | Session | `VIS#<vid>` | `SESS#<id>` | — |
 | Comparison | `SESS#<sid>` | `CMP#<id>` (ids sort by time) | — (`TOKEN#` guard maps a token to it) |

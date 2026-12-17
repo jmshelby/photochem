@@ -54,13 +54,14 @@
 
 (defn fields-to-set
   "Full field set from the best source; from a lower-precedence source only fields the
-   property doesn't have yet."
+   property doesn't have yet. A home that went off the market comes back with any source's status."
   [existing {:keys [source] :as listing}]
   (let [fields (property-fields listing)
         best (some->> (:sources existing) (map (comp rank :source)) seq (apply min))]
-    (if (or (nil? existing) (nil? best) (<= (rank source) best))
-      fields
-      (into {} (remove (fn [[k _]] (some? (get existing k)))) fields))))
+    (cond-> (if (or (nil? existing) (nil? best) (<= (rank source) best))
+              fields
+              (into {} (remove (fn [[k _]] (some? (get existing k)))) fields))
+      (= "off_market" (:status existing)) (assoc :status (:status fields)))))
 
 (def match-distance-m 30)
 
@@ -81,3 +82,39 @@
                   (= (unit-of address) (unit-of (:address property)))
                   (not-any? #(= source (:source %)) (:sources property))
                   (or (nil? (:id mls)) (nil? theirs) (= (:id mls) theirs))))))
+
+(defn- photo-fields [{:keys [position source-labels title]}]
+  {:position position :source_labels source-labels :title title})
+
+(defn- own-photo? [{:keys [source source-id]} photo]
+  (and (= source (:source photo)) (= source-id (:source_id photo))))
+
+(defn photo-changes
+  "What a crawl of a listing does to its home's photos. A photo belongs to the listing that stored it.
+     existing  every stored photo of the home: any listing, dropped ones (removed_at) too
+     guarded   urls a guard says another photo already owns
+   The listing's photos that are stored stay, and new or returning ones fill only the room left
+   under max-photos, counting other listings' photos. Stored photos the listing no longer has are
+   removed. Returns {:update [[photo fields]] :restore [[photo fields]] :remove [photo] :add [photo]},
+   :add holding the listing's own photo maps."
+  [existing {:keys [photos] :as listing} {:keys [max-photos guarded]}]
+  (let [photos (vec (u/distinct-by :url photos))
+        listed (set (map :url photos))
+        {own true others false} (group-by #(own-photo? listing %) existing)
+        own-by-url (into {} (map (juxt :source_url identity)) own)
+        kept (for [p photos
+                   :let [known (own-by-url (:url p))]
+                   :when (and known (nil? (:removed_at known)))]
+               [known (photo-fields p)])
+        candidates (filter (fn [{:keys [url]}]
+                             (if-let [known (own-by-url url)]
+                               (some? (:removed_at known))
+                               (not (contains? guarded url))))
+                           photos)
+        room (- (or max-photos Long/MAX_VALUE) (count (remove :removed_at others)) (count kept))
+        chosen (if (pos? room) (select-photos candidates room) [])
+        same? (fn [known fields] (= (u/remove-nils fields) (u/remove-nils (select-keys known (keys fields)))))]
+    {:update (vec (remove (fn [[known fields]] (same? known fields)) kept))
+     :restore (vec (for [p chosen :let [known (own-by-url (:url p))] :when known] [known (photo-fields p)]))
+     :remove (vec (for [p own :when (and (nil? (:removed_at p)) (not (listed (:source_url p))))] p))
+     :add (vec (remove (comp own-by-url :url) chosen))}))

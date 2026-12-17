@@ -10,6 +10,14 @@ needs.
 This runs on its own, decoupled from the crawler. It finds work by querying for photos that need it, feeds a queue,
 and workers drain the queue.
 
+## From iteration 2
+
+- A photo the listing dropped has `removed_at` (and is out of GSI3), whatever its status. A worker must not put it back on the
+  queue: check `removed_at` before writing a status, and don't download or classify it. `property-photos` already hides it.
+- When photos are removed, `comparable_categories` can be too high. Recompute the rollup from the photos that aren't removed.
+- Photos record the listing that stored them (`source`, `source_id`).
+- `admin purge --run-tag` moved here from iteration 2, because purging a home has to delete its S3 objects too.
+
 ## Required behaviours
 
 - **Finding work.** Photos in `pending_download` (GSI3 `PSTATUS#pending_download`) are picked up both by a periodic

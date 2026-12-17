@@ -60,12 +60,16 @@ Two rules explain most of the table:
 
 | Call site | What it does | Served by | Now |
 |---|---|---|---|
-| `runner.clj:32`, `:67` | Start and finish a crawl run | `RUN#<id>` / `META` | 2 |
-| `routes.clj:97` | Latest crawl run | GSI1 `RUNS`, newest first, then its key | 2 |
-| `admin.clj:45` | Mark homes not seen for N days | GSI1 over the region's cells (`last_seen` is in the index), or a `Scan` | 2 |
-| `admin.clj:31`, `:32` | Homes of a tagged run, and their photos | GSI2 `RUN#<tag>`, then query each home | 2 |
+| `runner.clj:32`, `:67` | Start and finish a crawl run | `RUN#<id>` / `META` | `crawls/start-run!`, `finish-run!` |
+| `routes.clj:97` | Latest crawl run | GSI1 `RUNS`, newest first, then its key | `crawls/latest-runs` |
+| — | A region's passes per source, and its boxes | `CRAWL#<region>#<source>` / `META`, `UNIT#<path>` | `crawls/state`, `units` |
+| — | One crawl of a source at a time | `LEASE#<source>` / `META`, conditioned on its owner and expiry | `crawls/acquire-lease!` |
+| — | Stored listings of an inventory page | Batch read of `SRC#<source>#<id>` | `source-listings` |
+| — | A listing seen again, unchanged | `PROP#<id>` / `META`, only `last_seen` | `touch-property!` |
+| `admin.clj:45` | Mark homes not seen for N days | GSI1 over the region's cells for each status for sale (`last_seen` is in the index) | `stale-properties`, `mark-off-market!` |
+| `admin.clj:31`, `:32` | Homes of a tagged run, and their photos | GSI2 `RUN#<tag>`, then query each home | 3 |
 | `admin.clj:36` | Is an image still used? | Guard `SHA#<sha>` | 3 |
-| `admin.clj:39`–`:41` | Delete a home and everything of it | Its own keys, plus `sources` and `guards` on the property and `URL#` from each photo | 2 |
+| `admin.clj:39`–`:41` | Delete a home and everything of it | Its own keys, plus `sources` and `guards` on the property and `URL#` from each photo | 3 |
 | `admin.clj:24` | Drop everything | Delete the table (local), or the stage | — |
 | `admin.clj:52`–`:57`, `routes.clj:88`–`:94` | Counts by status, category, classifier | `Scan` (admin only) | 4 |
 | `routes.clj:101` | Latest properties | `Scan` (admin only) | 4 |
