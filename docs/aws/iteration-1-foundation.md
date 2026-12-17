@@ -14,8 +14,8 @@ everything after it.
 | PR | What | Status |
 |---|---|---|
 | 1 | Store layer and `/health` running locally on an emulated AWS, with unit and integration tests | Merged |
-| 2 | Integration tests in the CI pipeline | Built |
-| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Not started |
+| 2 | Integration tests in the CI pipeline | Merged |
+| 3 | Account isolation: `infra/`, `PhotochemShared`, CDK bootstrap | Code built; not deployed yet |
 | 4 | Stages: the table and the health Lambda, with the preview and prod workflows | Not started |
 
 ## Required behaviours
@@ -46,18 +46,18 @@ See the [README](README.md#account-and-isolation) for the rules. This iteration 
   bootstrapping, because the bootstrap needs its boundary and execution policy. Workflows can't change it.
 - **Trimmed bootstrap template.** CDK's stock template lets its deploy role delete or unprotect *any* stack in the
   account, and gives its lookup role `ReadOnlyAccess`, which includes Rexoner's tables. The boundary covers neither role. So
-  `infra/bootstrap/template.yaml` is a copy that allows CloudFormation writes only on `Photochem-*` stacks and drops
-  `ReadOnlyAccess` and the cross-account statements.
-- **Bootstrap.** Run `cdk bootstrap --qualifier phchem --toolkit-stack-name CDKToolkit-Photochem` with the `rexoner`
-  profile, and set the synthesizer qualifier to match in `infra/cdk.json`.
+  `infra/bootstrap/template.yaml` is a copy that allows CloudFormation access only on `Photochem-*` stacks and drops
+  `ReadOnlyAccess` and the cross-account statements. It also refuses to deploy without the boundary, where the stock one falls
+  back to `AdministratorAccess`.
+- **Bootstrap.** Run it with the `rexoner` profile; the command is in [infra/README.md](../../infra/README.md#by-hand-in-this-order).
 - **Deploy role.** `photochem-github-deploy` trusts the existing GitHub OIDC provider (look up its ARN; it's owned by
   `RexonerShared`) for this repo's `pull_request` and `master` tokens only. It can assume `cdk-phchem-*` roles and invoke
   `photochem-*-health` for the smoke check. It has no table access.
-- **Boundary.** A permissions boundary managed policy restricts writes to resources named `photochem-*` or tagged
-  `project=photochem`. It's attached to the `phchem` CloudFormation execution role (via bootstrap
-  `--custom-permissions-boundary`) and to every role photochem creates.
-- **Admin role.** `photochem-admin` is assumable from the `rexoner` profile's identity and tag-scoped like the
-  boundary. Add a `photochem` profile to `~/.aws/config` that assumes it.
+- **Boundary.** The managed policy `photochem-boundary` allows only resources named `photochem-*`. It's both the permissions
+  and the boundary of the `phchem` CloudFormation execution role, and the boundary of every role a stage creates. A deploy can
+  only create roles that carry it, and can't change the boundary, the admin role or the deploy role.
+- **Admin role.** `photochem-admin` is assumable from the account's admins (the `rexoner` profile) and has the same limits as
+  the boundary, plus reading `Photochem-*` stacks. Add a `photochem` profile to `~/.aws/config` that assumes it.
 - **Budget.** `photochem-monthly-20`, filtered on the `project=photochem` cost allocation tag (activate the tag),
   alerting Jake by email. The repo is public, so the address is passed with `-c alarmEmail=`, never committed.
 - **GPU quota.** Request an increase of "Running On-Demand G and VT instances" in `us-east-1` from 0 to at least 4

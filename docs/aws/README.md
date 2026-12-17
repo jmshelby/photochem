@@ -55,8 +55,10 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 - **Deploy role.** `photochem-github-deploy` trusts the account's existing GitHub OIDC provider (owned by
   `RexonerShared`, imported by ARN, since there can only be one per account) for this repo's `pull_request` and
   `master` tokens only. It may assume the `cdk-phchem-*` roles and invoke `photochem-*-health`, nothing else.
-- **Permissions boundary.** The CloudFormation execution role and every photochem role get a boundary that limits them
-  to `photochem-*` named or `project=photochem` tagged resources, so a photochem deploy can't change Rexoner.
+- **Permissions boundary.** The CloudFormation execution role and every role a stage creates get `photochem-boundary`, which
+  allows only resources named `photochem-*`, so a photochem deploy can't change Rexoner. It only covers services whose
+  ARNs carry the name. An iteration that needs another one (CloudFront, API Gateway, event source mappings)
+  [adds it](../../infra/README.md#letting-stages-use-another-aws-service), limited by the `project=photochem` tag.
 - **Admin role.** `photochem-admin` is for local admin and CLI work, used through a `photochem` CLI profile.
 - **Tags.** Everything is tagged `project=photochem` and `stage=<stage>` (`Tags.of(app)`). `project` is turned on as a
   cost allocation tag.

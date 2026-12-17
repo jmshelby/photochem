@@ -1,0 +1,43 @@
+# infra
+
+CDK for photochem. It shares Rexoner's AWS account, so most of this is about staying apart from it. The rules are in
+[docs/aws](../docs/aws/README.md#account-and-isolation).
+
+| Stack | What | Deployed by |
+|---|---|---|
+| `PhotochemShared` | The permissions boundary, the GitHub deploy role, the `photochem-admin` role and the budget | By hand, after showing `cdk diff` and getting an OK |
+| `CDKToolkit-Photochem` | photochem's own CDK bootstrap, from the trimmed `bootstrap/template.yaml` | By hand, once |
+| `Photochem-<stage>` | A stage of the app (next PR) | GitHub Actions only |
+
+```sh
+npm ci
+npm test && npm run typecheck && npm run synth   # no AWS credentials needed
+```
+
+## By hand, in this order
+
+These use the `rexoner` profile, which is an account admin. Run them from `infra/`.
+
+```sh
+export AWS_PROFILE=rexoner
+npx cdk diff   PhotochemShared -c alarmEmail=<address>
+npx cdk deploy PhotochemShared -c alarmEmail=<address>
+
+npx cdk bootstrap aws://627931492600/us-east-1 \
+  --template bootstrap/template.yaml \
+  --toolkit-stack-name CDKToolkit-Photochem --qualifier phchem \
+  --custom-permissions-boundary photochem-boundary \
+  --cloudformation-execution-policies arn:aws:iam::627931492600:policy/photochem-boundary \
+  --termination-protection --tags project=photochem -c alarmEmail=<address>
+
+npm run check-isolation   # asks IAM whether any photochem role can reach Rexoner; changes nothing
+```
+
+`alarmEmail` is never committed, because the repository is public. Both bootstrap policy flags are required: the template refuses
+to deploy without them.
+
+## Letting stages use another AWS service
+
+`lib/boundary.ts` lists everything a stage may touch, by name. To add a service, extend it, redeploy `PhotochemShared` as above, add
+cases to `scripts/check-isolation.ts` and run it. A service whose ARNs don't carry the resource's name (CloudFront, API
+Gateway, event source mappings) needs a condition on the `project=photochem` tag instead.
