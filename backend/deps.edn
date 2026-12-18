@@ -22,6 +22,7 @@
   :build {:deps {io.github.clojure/tools.build {:mvn/version "0.10.14"}}
           :ns-default build}
   :run {:main-opts ["-m" "photochem.main"]}
+  :crawl {:main-opts ["-m" "photochem.crawl.cli"]}
   :test {:extra-paths ["test" "test/resources"]
          :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}
                       org.testcontainers/testcontainers {:mvn/version "2.0.5"}}

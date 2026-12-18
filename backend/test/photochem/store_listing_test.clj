@@ -214,9 +214,9 @@
     (is (nil? (store/photo-by-id (tu/store) "nope")))))
 
 (deftest real-realtor-listings-are-idempotent
-  (let [src (realtor/create {:config {:crawl {:page-size 6 :max-results-per-search 100}}
+  (let [src (realtor/create {:config {:crawl {:page-size 20}}
                              :fixture (.getPath (io/resource "fixtures/realtor-parker.json"))})
-        listings (vec (p/search src {:location "Parker, CO"} {}))
+        listings (p/listings src (:entries (p/inventory-page src [0 0 1 1] nil)))
         first-run (mapv #(upsert! % {:max-photos 5}) listings)
         second-run (mapv #(upsert! % {:max-photos 5}) listings)]
     (is (pos? (count listings)))

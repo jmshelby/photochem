@@ -19,9 +19,28 @@
          :rate {"www.realtor.com" 0.5
                 "www.redfin.com" 0.4
                 :default 2.0}
+         ;; what the deployed crawler keeps current: an area or group of areas.edn
+         :region "denver-metro"
+         ;; :box-limit is the most homes a box may hold before it's split; :changes? whether
+         ;; the source can list its homes newest change first
+         :sources {"realtor" {:box-limit 2000 :changes? true}
+                   "redfin" {:box-limit 350}}
          :page-size 200
-         ;; safety cap on results per search (realtor serves offsets well past 2000)
-         :max-results-per-search 10000
+         ;; realtor refuses offsets past this
+         :max-offset 10000
+         :max-depth 7
+         :inventory-every-hours 24
+         :changes-every-hours 3
+         ;; a changes pass reaches this far behind the start of the last one
+         :changes-overlap-minutes 60
+         ;; after repeated 403s
+         :blocked-wait-hours 6
+         ;; homes for sale nobody has seen for this long leave the market
+         :stale-days 3
+         :max-photos 20
+         :parallel-upserts 8
+         ;; no work starts after this; the Lambda's timeout is 15
+         :run-minutes 13
          :photo-size :large}
 
  :classify

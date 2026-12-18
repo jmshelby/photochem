@@ -14,6 +14,19 @@ services:
       AWS_EMULATOR_DIR: /aws-emulator
     volumes: ["aws-emulator:/aws-emulator:ro"]
 
+  # The crawler, only when asked: docker compose run --rm crawler run --region parker
+  crawler:
+    build: backend
+    profiles: [crawl]
+    network_mode: "service:aws"
+    depends_on:
+      aws: {condition: service_healthy, restart: true}
+    environment:
+      AWS_EMULATOR_DIR: /aws-emulator
+    volumes: ["aws-emulator:/aws-emulator:ro"]
+    entrypoint: ["clojure", "-M:crawl"]
+    healthcheck: {disable: true}
+
   # Local AWS. State is in memory only; every start is empty, with new credentials and a new certificate.
   aws:
     build: docker/aws-emulator
