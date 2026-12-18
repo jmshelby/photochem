@@ -14,6 +14,15 @@ Each listing gets up to **20 photo records** (interiors preferred, as `merge/sel
 
 The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally from AWS, so the crawler runs in AWS.
 
+## Pull requests
+
+| PR | What | Status |
+|---|---|---|
+| 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | In review |
+| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | Not started |
+| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | Not started |
+| 4 | Redfin on, after Realtor has backfilled | Not started |
+
 ## Required behaviours
 
 ### Regions, not town lists
@@ -106,24 +115,69 @@ Photo downloads, classification, the UI, regions beyond Denver metro (the design
 8. **Cost.** Run records include request and write counts, and this doc records the observed cost per day of
    continuous sync.
 
-## Suggested approach (non-binding)
+## Design
 
-- **Orchestration.** One Step Functions execution per run, with a source's pages serialized and `Wait` states sized
-  to the host's rate. That gives exact politeness, per-source retries and a visible history, at about 600 state
-  transitions per metro pass (inside the free tier). The alternative is SQS-only page chaining with `DelaySeconds`
-  and capped concurrency.
-- **Source interfaces.** Split each source's lazy `p/search` into a page-at-a-time `search-page [src query cursor]`
-  plus an ids-only `inventory-page`. Keep the lazy seq as a wrapper for the CLI and tests.
-- **Realtor search units.** Check whether Realtor's GraphQL accepts a bbox or boundary. If it doesn't, derive the
-  region's zip codes from a zip-centroid dataset filtered by the region's geometry, and split further only for zips
-  over the cap.
-- **Merge.** Already done in [iteration 1](iteration-1-foundation.md): `store/upsert-listing!` merges across sources in one
-  transaction. Still to add here: the inventory's `last_seen` bump, marking dropped photos `removed`, and re-checking the
-  20-photo cap when a known listing changes.
-- **Tests.** The recorded Realtor fixture (`backend/test/resources/fixtures/realtor-parker.json`) plus hand-made inventory
-  fixtures can drive goal posts 3–5 on the local emulator with no network.
-- **Local admin.** `AWS_PROFILE=photochem PHOTOCHEM_STAGE=pr-<n> photochem crawler ...` starts a run, or runs it
-  inline with `--local`, which is also the hq-mine-1 fallback. `admin purge --run-tag` uses GSI2.
+Chosen 2026-12-17, after [probing Realtor again](crawl-probe.md#second-probe-2026-12-17). The probe changed the size of the
+problem: Realtor takes a polygon, so a metro inventory is about 80 requests, and its details come 100 homes per request, so a
+backfill is the first inventory and takes minutes, not nights. Step Functions (the earlier suggestion) and SQS page chaining
+were dropped: both are built for long runs, and both would split the crawl's logic from the code that runs locally.
+
+### One scheduled Lambda per source
+
+`photochem-<stage>-crawl` wakes every 15 minutes for each source (only prod has the schedule). What it does depends only on
+the source's saved state and the time (`crawl/plan.clj` `due`):
+
+1. Blocked by repeated 403s within the last 6 hours: nothing.
+2. An inventory is unfinished: continue it.
+3. No inventory has started in the last 24 hours: start one.
+4. The source can list its changes and none has run for 3 hours: a changes pass.
+5. Otherwise nothing, and no run record.
+
+It stops starting work 2 minutes before its 15-minute timeout and saves progress after every box, so the next wake-up picks
+up anything unfinished. A lease per source (`LEASE#<source>`) keeps two runs of one source from overlapping, whether they're
+on Lambda, a laptop or hq-mine-1, which also keeps the request rate per host right.
+
+### Passes
+
+- **Inventory.** The region (any center and radius in `areas.edn`) is a box, split as a quadtree: a box with more listings
+  than the source can page through (2,000 for Realtor, Redfin's cap of 350) is split in four, and the split is remembered
+  (`UNIT#<path>` items), so later passes don't repeat it. Listings outside the region's circle are ignored. After the last
+  box: `backfilled_at` is set the first time, and stale homes are marked.
+- **Changes.** Realtor only. Pages the whole region newest-first by `last_update_date` and stops at 1 hour before the start
+  of the last successful pass.
+- **Comparing.** Both passes compare each listing to its stored source listing by `version` (Realtor's `last_update_date`,
+  a hash of the listing for Redfin), price and status. Unknown or different: fetch details (100 per request on Realtor) and
+  `upsert-listing!`. The same: `touch-property!` only moves `last_seen`. If that returns a home that's `off_market`, its
+  details are fetched again, which brings it back.
+- **Duplicates.** Realtor lists some homes twice with different update dates. Only the newest entry per home counts,
+  otherwise those homes would look changed on every pass. Listings the crawler skips (land, no photos) are skipped in the
+  inventory too, for the same reason.
+- **Failures.** A box that fails is recorded on the box and retried on the next wake-up. A listing that fails is counted and
+  skipped, so one bad listing can't hold up its box.
+
+### Removals
+
+Stale marking runs right after a completed inventory, for homes for sale (active, pending or contingent) not seen for 3 days.
+A home is only marked when at least one of its own sources completed an inventory in that time, so a source that's blocked
+for a week can't empty the pool. `mark-off-market!` leaves a home that was seen while it ran.
+
+### Photos
+
+`merge/photo-changes` decides what a crawl does to a home's photos. A photo belongs to the listing that stored it (`source`
+and `source_id`):
+- photos still in the listing stay, updated if their position, tags or title changed;
+- new photos only fill the room left under the cap (20), counting other listings' photos, preferring interiors;
+- photos the listing dropped get `removed_at`, leave GSI3 and are hidden by `property-photos`. They keep their status, so a
+  photo that returns is restored as it was.
+
+### Running it
+
+- Locally: `docker compose run --rm crawler run --region parker` (a small region) against the emulator.
+- Against a stage, from a laptop or hq-mine-1: the same CLI with `PHOTOCHEM_STAGE=<stage>` and credentials from
+  `aws configure export-credentials --profile photochem --format env`. Those last at most an hour, so an unattended fallback
+  on hq-mine-1 would need a key of its own; set that up only if a source starts blocking AWS.
+- `crawler status` shows each box's last completed inventory, whether the region is backfilled, and the boxes without a
+  successful inventory for 2 days.
 
 ## Measured (fill in when done)
 

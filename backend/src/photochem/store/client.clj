@@ -2,7 +2,7 @@
   "The few DynamoDB operations the store needs, on plain Clojure data.
 
    A store is {:ddb client :table name}. Writes take :if, a condition:
-     [:exists k] [:not-exists k] [:= k v] [:and c1 c2 ...]
+     [:exists k] [:not-exists k] [:= k v] [:< k v] [:and c1 c2 ...] [:or c1 c2 ...]
    and throw ex-info {:type ::conflict} when it doesn't hold or another write got in between."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
@@ -20,8 +20,9 @@
            (software.amazon.awssdk.regions Region)
            (software.amazon.awssdk.services.dynamodb DynamoDbClient DynamoDbClientBuilder)
            (software.amazon.awssdk.services.dynamodb.model
-            CancellationReason ConditionalCheckFailedException DeleteItemRequest GetItemRequest Put
-            PutItemRequest QueryRequest QueryResponse ReturnValue TransactWriteItem
+            BatchGetItemRequest BatchGetItemResponse CancellationReason ConditionalCheckFailedException
+            DeleteItemRequest GetItemRequest KeysAndAttributes Put PutItemRequest QueryRequest QueryResponse
+            ReturnValue TransactWriteItem
             TransactWriteItemsRequest TransactionCanceledException TransactionConflictException Update
             UpdateItemRequest)))
 
@@ -97,7 +98,9 @@
     :exists (str "attribute_exists(" (n (first args)) ")")
     :not-exists (str "attribute_not_exists(" (n (first args)) ")")
     := (str (n (first args)) " = " (v (second args)))
-    :and (str/join " AND " (map #(condition scope %) args))))
+    :< (str (n (first args)) " < " (v (second args)))
+    :and (str "(" (str/join " AND " (map #(condition scope %) args)) ")")
+    :or (str "(" (str/join " OR " (map #(condition scope %) args)) ")")))
 
 (defn- update-expression [{:keys [n v]} {:keys [set append add remove]}]
   (let [assignments (concat (for [[k x] set] (str (n k) " = " (v x)))
@@ -136,10 +139,13 @@
 
 ;; ------------------------------------------------------------------ operations
 
+(defn- strip-index-keys [item]
+  (dissoc item :GSI1PK :GSI1SK :GSI2PK :GSI2SK :GSI3PK :GSI3SK :GSI4PK :GSI4SK))
+
 (defn- strip-keys
   "Key and index attributes are the store's business, not its callers'."
   [item]
-  (dissoc item :PK :SK :GSI1PK :GSI1SK :GSI2PK :GSI2SK :GSI3PK :GSI3SK :GSI4PK :GSI4SK))
+  (dissoc (strip-index-keys item) :PK :SK))
 
 (defn get-item
   "Strongly consistent read; nil when there's no such item."
@@ -148,13 +154,38 @@
                                  (.tableName table) (.key (codec/->item key)) (.consistentRead true)))]
     (when (.hasItem r) (strip-keys (codec/<-item (.item r))))))
 
+(def ^:private batch-size 100)
+
+(defn get-items
+  "Strongly consistent reads of many keys, in batches. Returns the items that exist, in no particular
+   order, with their PK and SK so callers can match them up."
+  [{:keys [^DynamoDbClient ddb ^String table]} keys]
+  (into []
+        (mapcat
+         (fn [chunk]
+           (loop [^Map pending {table (request KeysAndAttributes
+                                               (.keys ^Collection (mapv codec/->item chunk)) (.consistentRead true))}
+                  found []
+                  attempt 0]
+             (let [^BatchGetItemResponse r (.batchGetItem ddb (request BatchGetItemRequest (.requestItems pending)))
+                   found (into found (map (comp strip-index-keys codec/<-item)) (.get (.responses r) table))
+                   unprocessed (.unprocessedKeys r)]
+               (cond (or (nil? unprocessed) (.isEmpty unprocessed)) found
+                     (< attempt 8) (do (Thread/sleep (long (* 50 (bit-shift-left 1 attempt))))
+                                       (recur unprocessed found (inc attempt)))
+                     :else (throw (ex-info "DynamoDB kept some reads unprocessed" {:table table})))))))
+        ;; a batch may not name a key twice
+        (partition-all batch-size (distinct (map #(select-keys % [:PK :SK]) keys)))))
+
 (defn query
   "Every item with partition key pk, reading all pages. opts:
    :index        read this index (eventually consistent) instead of the table
    :prefix       sort key starts with
    :between      [lo hi] on the sort key
+   :desc?        highest sort key first
+   :limit        at most this many items
    :with-keys?   keep the PK/SK attributes"
-  [{:keys [^DynamoDbClient ddb ^String table]} pk & [{:keys [^String index prefix between with-keys?]}]]
+  [{:keys [^DynamoDbClient ddb ^String table]} pk & [{:keys [^String index prefix between desc? limit with-keys?]}]]
   (let [{:keys [n v] :as scope} (expression-scope)
         [pk-name sk-name] (if index [(str index "PK") (str index "SK")] ["PK" "SK"])
         ^String expr (cond-> (str (n pk-name) " = " (v pk))
@@ -163,11 +194,14 @@
     (into []
           (comp (mapcat (fn [^QueryResponse page] (.items page)))
                 (map codec/<-item)
-                (map (if with-keys? identity strip-keys)))
+                (map (if with-keys? strip-index-keys strip-keys))
+                (if limit (take limit) identity))
           (.queryPaginator ddb (request QueryRequest
                                         (.tableName table) (.indexName index) (.keyConditionExpression expr)
                                         (.expressionAttributeNames (names-map scope))
                                         (.expressionAttributeValues (values-map scope))
+                                        (.scanIndexForward (not desc?))
+                                        (.limit (some-> limit int))
                                         (.consistentRead (nil? index)))))))
 
 (defn put! [{:keys [^DynamoDbClient ddb ^String table]} item & [{c :if}]]
@@ -195,8 +229,14 @@
                                    (.returnValues ReturnValue/ALL_NEW)))
          .attributes codec/<-item strip-keys))))
 
-(defn delete! [{:keys [^DynamoDbClient ddb ^String table]} key]
-  (.deleteItem ddb (request DeleteItemRequest (.tableName table) (.key (codec/->item key))))
+(defn delete! [{:keys [^DynamoDbClient ddb ^String table]} key & [{c :if}]]
+  (let [scope (expression-scope)
+        ^String c (some->> c (condition scope))]
+    (reporting-conflicts
+     (.deleteItem ddb (request DeleteItemRequest
+                               (.tableName table) (.key (codec/->item key)) (.conditionExpression c)
+                               (.expressionAttributeNames (names-map scope))
+                               (.expressionAttributeValues (values-map scope))))))
   nil)
 
 (defn- transact-item ^TransactWriteItem [^String table {:keys [put] :as op}]

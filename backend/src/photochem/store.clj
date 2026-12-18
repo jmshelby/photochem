@@ -22,9 +22,10 @@
 (defn property-by-id [store id] (client/get-item store (k/property id)))
 
 (defn property-photos
-  "A property's photos in listing order."
-  [store property-id]
+  "A property's photos in listing order, without the ones its listings dropped unless asked."
+  [store property-id & [{:keys [with-removed?]}]]
   (->> (client/query store (k/property-pk property-id) {:prefix k/photo-prefix})
+       (remove #(and (:removed_at %) (not with-removed?)))
        (sort-by :position)
        vec))
 
@@ -62,8 +63,9 @@
 ;; ------------------------------------------------------------------ upserting listings
 
 (def max-photos-per-listing
-  "Each photo is two writes in a transaction that holds at most 100."
-  45)
+  "A transaction holds at most 100 writes. A new photo is two, and a listing that swaps all its
+   photos also removes as many as it adds."
+  30)
 
 (defn- listing-guards
   "The keys that identify a listing's home, strongest first."
@@ -84,38 +86,49 @@
          (filter #(merge/same-home? listing %))
          first :id)))
 
+(defn- guarded-urls
+  "Urls among a listing's photos that a stored photo already owns, except the listing's own."
+  [store property-id {:keys [source source-id photos]} existing]
+  (let [own (set (keep #(when (and (= source (:source %)) (= source-id (:source_id %))) (:source_url %)) existing))
+        unknown (into [] (comp (map :url) (remove own) (distinct)) photos)
+        guards (into {} (map (juxt :PK identity)) (client/get-items store (map k/url-guard unknown)))]
+    (set (for [url unknown
+               :let [g (guards (:PK (k/url-guard url)))]
+               :when g]
+           (do (when (not= property-id (:owner g))
+                 (log/warn "Photo already belongs to another property, skipped"
+                           {:url url :owner (:owner g) :property property-id}))
+               url)))))
+
 (defn- photo-writes
-  "Transaction writes for a listing's photos: new ones are created, known ones only updated when
-   something changed. Returns {:writes [..] :new-ids [..]}."
-  [store property-id {:keys [source photos]} {:keys [existing max-photos now run-tag]}]
-  (let [by-id (into {} (map (juxt :id identity)) existing)
-        ;; photos from other sources count toward the cap (they are mostly the same MLS photos)
-        cap (max 0 (- max-photos (count (remove #(= source (:source %)) existing))))
-        chosen (if (zero? cap) [] (merge/select-photos (into [] (u/distinct-by :url photos)) cap))]
-    (reduce
-     (fn [acc {:keys [url position title source-labels]}]
-       (let [id (u/short-id "photo" url)
-             known (get by-id id)
-             fields {:position position :source_labels source-labels :title title}]
-         (cond
-           known
-           (cond-> acc
-             (not= (u/remove-nils fields) (u/remove-nils (select-keys known (keys fields))))
-             (update :writes conj {:update (k/photo property-id id) :set (assoc fields :updated_at now)}))
-
-           (guard-owner store (k/url-guard url))
-           (do (log/warn "Photo already belongs to another property, skipped" {:photo id :property property-id}) acc)
-
-           :else
-           (let [photo (merge fields {:id id :property_id property-id :source source :source_url url
-                                      :status "pending_download" :created_at now :updated_at now :run_tag run-tag})]
-             (-> acc
-                 (update :writes conj
-                         {:put (merge photo (k/photo property-id id) (k/photo-index photo)) :if [:not-exists :PK]}
-                         {:put (assoc (k/url-guard url) :owner property-id :photo_id id) :if [:not-exists :PK]})
-                 (update :new-ids conj id))))))
-     {:writes [] :new-ids []}
-     chosen)))
+  "Transaction writes for a listing's photos (see merge/photo-changes): new ones are created,
+   known ones updated only when something changed, dropped ones marked removed_at and taken off
+   the work queue. Returns {:writes [..] :new-ids [..] :removed-ids [..]}."
+  [store property-id {:keys [source source-id] :as listing} {:keys [existing max-photos now run-tag]}]
+  (let [{:keys [update restore remove add]}
+        (merge/photo-changes existing listing {:max-photos max-photos
+                                               :guarded (guarded-urls store property-id listing existing)})
+        key-of #(k/photo property-id (:id %))]
+    {:writes (concat
+              (for [[known fields] update]
+                {:update (key-of known) :set (assoc fields :updated_at now)})
+              (for [[known fields] restore]
+                {:update (key-of known)
+                 :set (merge fields {:updated_at now}
+                             (k/photo-index (assoc (dissoc known :removed_at) :updated_at now)))
+                 :remove [:removed_at]})
+              (for [known remove]
+                {:update (key-of known) :set {:removed_at now :updated_at now} :remove [:GSI3PK :GSI3SK]})
+              (mapcat (fn [{:keys [url position title source-labels]}]
+                        (let [id (u/short-id "photo" url)
+                              photo {:id id :property_id property-id :source source :source_id source-id :source_url url
+                                     :position position :source_labels source-labels :title title
+                                     :status "pending_download" :created_at now :updated_at now :run_tag run-tag}]
+                          [{:put (merge photo (k/photo property-id id) (k/photo-index photo)) :if [:not-exists :PK]}
+                           {:put (assoc (k/url-guard url) :owner property-id :photo_id id) :if [:not-exists :PK]}]))
+                      add))
+     :new-ids (mapv #(u/short-id "photo" (:url %)) add)
+     :removed-ids (mapv :id remove)}))
 
 (defn- try-upsert! [store {:keys [source source-id url] :as listing} {:keys [run-tag max-photos now]}]
   (let [known (client/get-item store (k/source-listing source source-id))
@@ -134,7 +147,7 @@
                          {:sources sources :last_seen now :updated_at now
                           :guards (into (vec (:guards existing)) (map :PK) free)
                           :rev (inc (:rev existing 0))}))
-        photos (photo-writes store pid listing {:existing (when existing (property-photos store pid))
+        photos (photo-writes store pid listing {:existing (when existing (property-photos store pid {:with-removed? true}))
                                                 :max-photos max-photos :now now :run-tag run-tag})]
     (client/transact!
      store
@@ -150,12 +163,13 @@
                      :raw (dissoc listing :photos :description)})}]
       (for [g free] {:put (assoc g :owner pid) :if [:not-exists :PK]})
       (:writes photos)))
-    {:property-id pid :created? (nil? existing) :new-photo-ids (:new-ids photos)}))
+    {:property-id pid :created? (nil? existing) :new-photo-ids (:new-ids photos) :removed-photo-ids (:removed-ids photos)}))
 
 (defn upsert-listing!
   "Stores a NormalizedListing: finds its property by source id, MLS number, address or distance,
-   or creates one, and adds its new photos. One transaction, retried from the start when another
-   writer touches the same home. Returns {:property-id id :created? bool :new-photo-ids [..]}."
+   or creates one, and brings its photos up to date. One transaction, retried from the start when
+   another writer touches the same home.
+   Returns {:property-id id :created? bool :new-photo-ids [..] :removed-photo-ids [..]}."
   [store listing & [{:keys [max-photos now run-tag] :or {max-photos 20}}]]
   (when (> max-photos max-photos-per-listing)
     (throw (ex-info (str "At most " max-photos-per-listing " photos per listing") {:max-photos max-photos})))
@@ -171,6 +185,54 @@
           (do (Thread/sleep (long (rand-int (* 20 attempt))))
               (recur (inc attempt)))
           r)))))
+
+;; ------------------------------------------------------------------ what the crawler compares
+
+(defn source-listings
+  "The stored listings of one source, by source id. Each holds :property_id and :raw, the
+   NormalizedListing (without photos and description) it was last stored from."
+  [store source source-ids]
+  (into {}
+        (map (fn [item] [(get-in item [:raw :source-id]) (dissoc item :PK :SK)]))
+        (client/get-items store (map #(k/source-listing source %) source-ids))))
+
+(defn touch-property!
+  "A source still lists the home and nothing changed: only last_seen moves. Returns the property,
+   or nil when there's none."
+  [store id & [now]]
+  (try (client/update! store (k/property id) {:set {:last_seen (timestamp now)} :if [:exists :PK]})
+       (catch clojure.lang.ExceptionInfo e
+         (if (client/conflict? e) nil (throw e)))))
+
+(def for-sale
+  "Statuses of homes that are on the market."
+  ["active" "pending" "contingent"])
+
+(defn stale-properties
+  "Homes for sale inside the circle that nobody has seen since cutoff (a timestamp string).
+   Returns only the fields the pool index carries."
+  [store center radius-m cutoff]
+  (->> (geo/cells-covering center radius-m k/pool-precision)
+       (pmap (fn [cell] (into [] (mapcat #(client/query store (k/pool-pk cell) {:index "GSI1" :prefix (str % "#")})) for-sale)))
+       (into [] (comp cat
+                      (filter #(neg? (compare (:last_seen %) cutoff)))
+                      (filter #(<= (geo/distance-m center (get-in % [:location :coordinates])) radius-m))))))
+
+(defn mark-off-market!
+  "Takes a home off the market, unless it was seen after cutoff, is already off it, or (:when
+   property) says no. A home seen while this runs stays. Returns whether it was marked."
+  [store id cutoff & [{pred :when :or {pred (constantly true)}}]]
+  (let [p (property-by-id store id)]
+    (if (and p (not= "off_market" (:status p)) (neg? (compare (:last_seen p) cutoff)) (pred p))
+      (let [p' (assoc p :status "off_market")]
+        (try (client/update! store (k/property id)
+                             {:set (merge {:status "off_market" :updated_at (timestamp) :rev (inc (:rev p 0))}
+                                          (select-keys (k/property-index p') [:GSI1SK]))
+                              :if [:and [:= :rev (:rev p)] [:= :last_seen (:last_seen p)]]})
+             true
+             (catch clojure.lang.ExceptionInfo e
+               (if (client/conflict? e) false (throw e)))))
+      false)))
 
 ;; ------------------------------------------------------------------ sessions
 

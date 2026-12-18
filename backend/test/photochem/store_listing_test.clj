@@ -139,10 +139,73 @@
     (is (= ["kitchen"] (:comparable_categories (property r))))))
 
 (deftest the-most-photos-allowed-fit-in-one-transaction
-  (let [many (assoc home :photos (mapv #(photo (str "p" %) %) (range 60)))]
-    (is (= store/max-photos-per-listing
-           (count (:new-photo-ids (upsert! many {:max-photos store/max-photos-per-listing})))))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"At most 45" (upsert! many {:max-photos 46})))))
+  (let [many (assoc home :photos (mapv #(photo (str "p" %) %) (range 60)))
+        others (assoc home :photos (mapv #(photo (str "q" %) %) (range 60)))
+        opts {:max-photos store/max-photos-per-listing}]
+    (is (= store/max-photos-per-listing (count (:new-photo-ids (upsert! many opts)))))
+    (testing "even when a listing swaps every photo for new ones"
+      (let [r (upsert! others opts)]
+        (is (= store/max-photos-per-listing (count (:new-photo-ids r)) (count (:removed-photo-ids r))))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"At most 30" (upsert! many {:max-photos 31})))))
+
+(defn- queued
+  "Photo ids waiting for a download, as the iteration 3 worker finds them."
+  []
+  (set (map :id (client/query (tu/store) (k/photo-status-pk "pending_download") {:index "GSI3"}))))
+
+(deftest a-dropped-photo-is-removed-and-comes-back-intact
+  (let [r (upsert! home)
+        [r1 r2] (map :id (photos r))]
+    (is (= #{r1 r2} (queued)))
+    (let [again (upsert! (assoc home :photos [(photo "r1" 0 "kitchen")]))]
+      (is (= [r2] (:removed-photo-ids again)))
+      (is (= ["r1"] (map :source_url (photos r))) "hidden from the photos of the home")
+      (is (= #{r1} (queued)) "and from the work queue")
+      (is (some? (:removed_at (store/photo-by-id (tu/store) r2))) "but kept"))
+    (let [back (upsert! home)]
+      (is (= [] (:new-photo-ids back)) "a returning photo isn't new")
+      (is (= ["r1" "r2"] (map :source_url (photos r))))
+      (is (= #{r1 r2} (queued)))
+      (is (nil? (:removed_at (store/photo-by-id (tu/store) r2)))))))
+
+(deftest a-changed-listing-stays-under-the-photo-cap
+  (let [r (upsert! home {:max-photos 2})]
+    (upsert! (update home :photos conj (photo "r3" 2 "kitchen")) {:max-photos 2})
+    (is (= ["r1" "r2"] (map :source_url (photos r))))
+    (upsert! (assoc home :photos [(photo "r1" 0) (photo "r3" 1)]) {:max-photos 2})
+    (is (= ["r1" "r3"] (map :source_url (photos r))) "a dropped photo's place goes to a new one")
+    (is (= 3 (count (store/property-photos (tu/store) (:property-id r) {:with-removed? true}))))))
+
+(deftest the-source-listing-keeps-what-the-crawler-compares
+  (upsert! (assoc home :version "2026-12-17T18:10:37Z"))
+  (is (= {:source-id "R1" :status "active" :price 500000 :version "2026-12-17T18:10:37Z"}
+         (-> (store/source-listings (tu/store) "realtor" ["R1" "nope"])
+             (get "R1") :raw (select-keys [:source-id :status :price :version])))))
+
+(deftest source-listings-are-read-in-batches
+  (let [ids (mapv #(str "R" %) (range 120))]
+    (run! #(upsert! (assoc home :source-id % :mls nil :location nil :photos []
+                           :address {:line (str % " Main St") :zip "80134"}))
+          ids)
+    (let [found (store/source-listings (tu/store) "realtor" (conj ids "missing"))]
+      (is (= (set ids) (set (keys found))))
+      (is (every? :property_id (vals found))))))
+
+(deftest touching-a-property-only-moves-last-seen
+  (let [r (upsert! home {:now (java.time.Instant/parse "2026-01-01T00:00:00Z")})
+        before (property r)
+        touched (store/touch-property! (tu/store) (:property-id r) (java.time.Instant/parse "2026-01-05T00:00:00Z"))]
+    (is (= "2026-01-05T00:00:00.000000Z" (:last_seen touched) (:last_seen (property r))))
+    (is (= (dissoc before :last_seen) (dissoc (property r) :last_seen)))
+    (is (nil? (store/touch-property! (tu/store) "nope" (java.time.Instant/now))) "no home is created")
+    (is (nil? (store/property-by-id (tu/store) "nope")))))
+
+(deftest an-off-market-home-comes-back-through-another-source
+  (let [r (upsert! home)]
+    (client/update! (tu/store) (k/property (:property-id r)) {:set {:status "off_market"}})
+    (upsert! redfin)
+    (is (= "active" (:status (property r))))
+    (is (= 500000 (:price (property r))) "realtor's fields still win")))
 
 (deftest photo-by-id-finds-it-without-its-property
   (let [r (upsert! home)

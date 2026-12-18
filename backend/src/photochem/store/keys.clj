@@ -7,13 +7,16 @@
      Source listing  SRC#<source>#<id>     META
      Guard           MLS#.. ADDR#.. URL#.. SHA#.. TOKEN#..   GUARD
      Crawl run       RUN#<id>              META
+     Crawl state     CRAWL#<region>#<source>   META         (a region's passes, per source)
+     Crawl unit      CRAWL#<region>#<source>   UNIT#<path>  (one box of the region's quadtree)
+     Crawl lease     LEASE#<source>        META          (who is crawling a source right now)
      Visitor         VIS#<id>              META
      Session         VIS#<visitor id>      SESS#<id>
      Comparison      SESS#<session id>     CMP#<id>      (ids sort by time)
      Setting         SETTING#<name>        META
 
      GSI1  GEO#<geohash4>     <status>#<price>#<id>   discovery pools
-           RUNS               <started_at>            latest crawl runs
+           RUNS               <started_at>#<id>       latest crawl runs
      GSI2  RUN#<run tag>      PROP#<id>               purge by run tag
            PHOTO#<id>         META                    photo by id
      GSI3  PSTATUS#<status>   <updated_at>#<id>       photos that need work
@@ -28,6 +31,7 @@
 (def photo-prefix "PHOTO#")
 (def comparison-prefix "CMP#")
 (def session-prefix "SESS#")
+(def unit-prefix "UNIT#")
 
 ;; ------------------------------------------------------------------ primary keys
 
@@ -40,6 +44,11 @@
 (defn comparison-pk [session-id] (str "SESS#" session-id))
 (defn comparison [session-id id] {:PK (comparison-pk session-id) :SK (str comparison-prefix id)})
 (defn setting [setting-name] {:PK (str "SETTING#" setting-name) :SK meta-sk})
+(defn crawl-pk [region source] (str "CRAWL#" region "#" source))
+(defn crawl-state [region source] {:PK (crawl-pk region source) :SK meta-sk})
+(defn crawl-unit [region source path] {:PK (crawl-pk region source) :SK (str unit-prefix path)})
+(defn lease [source] {:PK (str "LEASE#" source) :SK meta-sk})
+(defn run [id] {:PK (str "RUN#" id) :SK meta-sk})
 
 (defn- guard [prefix v] {:PK (str prefix "#" v) :SK "GUARD"})
 (defn mls-guard [mls-key] (guard "MLS" mls-key))
@@ -55,6 +64,7 @@
 (defn photo-id-pk [id] (str "PHOTO#" id))
 (defn photo-status-pk [status] (str "PSTATUS#" status))
 (defn near-pk [cell] (str "NEAR#" cell))
+(def runs-pk "RUNS")
 
 (defn property-index [{:keys [id status price location run_tag]}]
   (let [point (:coordinates location)]
@@ -69,6 +79,12 @@
   "Photo statuses that some worker still has to act on; only these are in GSI3."
   #{"pending_download" "downloaded" "needs_model"})
 
-(defn photo-index [{:keys [id status updated_at]}]
+(defn photo-index
+  "A photo the listing dropped (removed_at) leaves the work queue, whatever its status."
+  [{:keys [id status updated_at removed_at]}]
   (cond-> {:GSI2PK (photo-id-pk id) :GSI2SK meta-sk}
-    (needs-work status) (assoc :GSI3PK (photo-status-pk status) :GSI3SK (str updated_at "#" id))))
+    (and (needs-work status) (nil? removed_at))
+    (assoc :GSI3PK (photo-status-pk status) :GSI3SK (str updated_at "#" id))))
+
+(defn run-index [{:keys [id started_at]}]
+  {:GSI1PK runs-pk :GSI1SK (str started_at "#" id)})

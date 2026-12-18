@@ -24,7 +24,17 @@
     (is (= "PSTATUS#pending_download" (:GSI3PK (k/photo-index (assoc p :status "pending_download")))))
     (testing "photos in a final state need no more work"
       (doseq [s ["classified" "duplicate" "failed" "removed"]]
-        (is (nil? (:GSI3PK (k/photo-index (assoc p :status s)))) s)))))
+        (is (nil? (:GSI3PK (k/photo-index (assoc p :status s)))) s)))
+    (testing "nor do photos the listing dropped, whatever their status"
+      (is (nil? (:GSI3PK (k/photo-index (assoc p :status "pending_download" :removed_at "t"))))))))
+
+(deftest crawler-keys
+  (is (= {:PK "CRAWL#denver-metro#realtor" :SK "META"} (k/crawl-state "denver-metro" "realtor")))
+  (is (= {:PK "CRAWL#denver-metro#realtor" :SK "UNIT#r03"} (k/crawl-unit "denver-metro" "realtor" "r03")))
+  (is (= {:PK "LEASE#realtor" :SK "META"} (k/lease "realtor")))
+  (is (= {:PK "RUN#x" :SK "META"} (k/run "x")))
+  (is (= {:GSI1PK "RUNS" :GSI1SK "2026-01-01T00:00:00.000000Z#x"}
+         (k/run-index {:id "x" :started_at "2026-01-01T00:00:00.000000Z"}))))
 
 (deftest photo-key-does-not-depend-on-position
   (is (= {:PK "PROP#p" :SK "PHOTO#ph"} (k/photo "p" "ph"))))
