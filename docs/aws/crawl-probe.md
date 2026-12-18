@@ -70,4 +70,5 @@ About 20 requests from home, with the crawler's headers, to choose iteration 2's
 - Lambda's egress IP stayed the same within each region across the runs. Long crawls may move between IPs. That's
   probably fine, but worth watching.
 - The probe used Python's HTTP client; the crawler uses Java's (hato). TLS fingerprints differ, so re-check on the
-  first real crawl in iteration 2.
+  first real crawl in iteration 2. Checked from home on 2026-12-18: [the Parker run](iteration-2-crawler.md#measured-fill-in-when-done)
+  got only 200s. From Lambda is still to check, in iteration 2's third PR.

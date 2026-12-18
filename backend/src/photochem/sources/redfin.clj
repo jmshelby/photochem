@@ -1,9 +1,9 @@
 (ns photochem.sources.redfin
   "Redfin via its public map-search JSON (`/stingray/api/gis`). Photo URLs are derived from
    fields in the search results, so no per-listing request is needed. No room tags: photos
-   are classified by the model (or inherit labels when they duplicate a Realtor photo)."
+   are classified by the model (or inherit labels when they duplicate a Realtor photo).
+   A page is a whole box, up to 350 homes, with everything about each; it can't list changes."
   (:require [clojure.string :as str]
-            [clojure.tools.logging :as log]
             [photochem.crawl.http :as http]
             [photochem.sources.protocol :as p]
             [photochem.util :as u]))
@@ -73,45 +73,33 @@
       (throw (ex-info (str "Redfin error: " (:errorMessage data)) {:data (dissoc data :payload)})))
     (vec (get-in data [:payload :homes]))))
 
-(defn- quadrants [[w s e n]]
-  (let [mx (/ (+ w e) 2.0) my (/ (+ s n) 2.0)]
-    [[w s mx my] [mx s e my] [w my mx n] [mx my e n]]))
+(defn- usable?
+  "Land, builder floor-plan listings (\"Evander Plan\") and homes without photos are never stored."
+  [l]
+  (and (not (#{"land" "other"} (:property-type l)))
+       (seq (:photos l))
+       (re-find #"^\s*\d" (str (get-in l [:address :line])))))
 
-(defn search-bbox
-  "Lazily fetches a bbox; splits into quadrants (up to depth 4) when the result cap is hit."
-  [fetch bbox depth]
-  (lazy-seq
-   (let [homes (fetch bbox)]
-     (if (and (>= (count homes) cap) (< depth 4))
-       (do (log/info "Redfin cap hit; splitting bbox" bbox)
-           (mapcat #(search-bbox fetch % (inc depth)) (quadrants bbox)))
-       homes))))
+(defn version
+  "Redfin has no update time, so a listing's version is a hash of everything stored from it."
+  [listing]
+  (str (hash (dissoc listing :version))))
 
-(defn bbox-around
-  "[lng lat] + radius km -> [w s e n]"
-  [[lng lat] km]
-  (let [dlat (/ km 111.0)
-        dlng (/ km (* 111.0 (Math/cos (Math/toRadians lat))))]
-    [(- lng dlng) (- lat dlat) (+ lng dlng) (+ lat dlat)]))
+(defn entry [listing]
+  (let [l (assoc listing :version (version listing))]
+    (assoc (select-keys l [:source-id :version :price :status :location]) :listing l)))
 
 (defrecord RedfinSource [http fixture]
   p/Source
   (source-name [_] "redfin")
-  ;; :location queries work only for named areas (they carry :center/:radius-km)
-  (supports? [_ kind] (contains? #{:bbox :location} kind))
-  (search [_ {:keys [bbox center radius-km location]} {:keys [limit]}]
-    (let [bbox (or bbox (when center (bbox-around center radius-km)))
-          fetch (if fixture (fn [_] fixture) #(fetch-bbox http %))]
-      (when-not bbox
-        (throw (ex-info (str "Redfin needs a bbox or a named --area (got location " location ")") {})))
-      (cond->> (->> (search-bbox fetch bbox 0)
-                    (u/distinct-by :propertyId)
-                    (map normalize)
-                    (remove #(#{"land" "other"} (:property-type %)))
-                    (remove #(empty? (:photos %)))
-                    ;; builder floor-plan listings ("Evander Plan") are not real homes
-                    (remove #(not (re-find #"^\s*\d" (str (get-in % [:address :line]))))))
-        limit (take limit))))
+  (inventory-page [_ box _cursor]
+    (let [homes (if fixture fixture (fetch-bbox http box))]
+      {;; at the cap there may be more than we were given
+       :total (if (>= (count homes) cap) (inc cap) (count homes))
+       :entries (->> homes (u/distinct-by :propertyId) (map normalize) (filter usable?) (mapv entry))
+       :next nil}))
+  (changes-page [_ _box _cursor] nil)
+  (listings [_ entries] (into [] (keep :listing) entries))
   (photo-url [_ source-url _size] source-url))
 
 (defn create [{:keys [http fixture]}]

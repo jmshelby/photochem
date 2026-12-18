@@ -1,18 +1,22 @@
 (ns photochem.sources.protocol
-  "The contract every listing source implements. Sources are pluggable and can be
-   combined in one crawl; everything downstream only sees NormalizedListing maps."
+  "The contract every listing source implements. The crawler pages through a source's homes
+   by box, compares the entries with what it stored, and asks for the listings of new and
+   changed ones; everything downstream only sees NormalizedListing maps."
   (:require [malli.core :as m]
             [malli.error :as me]))
 
 (defprotocol Source
   (source-name [src] "Stable string id, e.g. \"realtor\".")
-  (search [src query opts]
-    "Returns a lazy seq of NormalizedListing maps for query, which is one of
-     {:location \"Parker, CO\"} | {:zip \"80134\"} | {:bbox [w s e n]}.
-     opts: {:limit n}. Implementations page lazily so callers can stop early.")
+  (inventory-page [src box cursor]
+    "One page of the homes for sale in box [w s e n]; cursor is nil for the first page.
+     Returns {:total n :entries [Entry] :next cursor-or-nil}. :total counts what the box holds,
+     and is over the source's box limit when the box has to be split to see all of it.")
+  (changes-page [src box cursor]
+    "Like inventory-page, most recently changed first. nil when the source can't list changes.")
+  (listings [src entries]
+    "The NormalizedListings of entries. Homes the source no longer lists are left out.")
   (photo-url [src source-url size]
-    "Turns a stored photo source-url into a fetchable URL for size (:small | :large | :original).")
-  (supports? [src query-kind] "Whether this source can search by :location, :zip or :bbox."))
+    "Turns a stored photo source-url into a fetchable URL for size (:small | :large | :original)."))
 
 (def NormalizedPhoto
   [:map
@@ -25,6 +29,8 @@
   [:map
    [:source :string]
    [:source-id :string]
+   ;; changes whenever the listing does: compared with the stored one to skip unchanged homes
+   [:version {:optional true} [:maybe :string]]
    [:url [:maybe :string]]
    [:status [:enum "active" "pending" "contingent" "sold" "off_market"]]
    [:price [:maybe number?]]
@@ -45,6 +51,19 @@
    [:photos [:vector NormalizedPhoto]]])
 
 (def valid-listing? (m/validator NormalizedListing))
+
+(def Entry
+  "A home in an inventory or changes page: enough to tell whether it changed. Sources whose
+   pages carry everything (Redfin) add the whole :listing."
+  [:map
+   [:source-id :string]
+   [:version [:maybe :string]]
+   [:price [:maybe number?]]
+   [:status :string]
+   [:location [:maybe [:tuple number? number?]]]
+   [:listing {:optional true} NormalizedListing]])
+
+(def valid-entry? (m/validator Entry))
 
 (defn explain-listing [l]
   (me/humanize (m/explain NormalizedListing l)))

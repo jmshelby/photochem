@@ -1,5 +1,5 @@
 (ns photochem.redfin-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is testing]]
             [photochem.sources.protocol :as p]
             [photochem.sources.redfin :as rf]))
 
@@ -28,13 +28,30 @@
     (is (= "single_family" (:property-type l)))
     (is (= 3 (count (:photos l))))))
 
-(deftest search-splits-capped-boxes-and-skips-floor-plans
-  (let [calls (atom 0)
-        fetch (fn [_] (if (= 1 (swap! calls inc))
-                        (repeat rf/cap home)
-                        [home (assoc home :propertyId 9 :streetLine {:value "Evander Plan"})]))
-        src (rf/->RedfinSource nil nil)]
-    (with-redefs [rf/fetch-bbox (fn [_ b] (fetch b))]
-      (let [res (vec (p/search src {:center [-104.7 39.5] :radius-km 5} {}))]
-        (is (= 5 @calls) "1 capped call + 4 quadrants")
-        (is (= 1 (count res)) "deduped by propertyId, floor plan dropped")))))
+(defn- page [homes]
+  (with-redefs [rf/fetch-bbox (fn [_ _] homes)]
+    (p/inventory-page (rf/->RedfinSource nil nil) [0 0 1 1] nil)))
+
+(deftest a-page-is-the-whole-box
+  (let [{:keys [total entries next]} (page [home (assoc home :propertyId 9 :streetLine {:value "Evander Plan"}) home
+                                            (assoc home :propertyId 10 :uiPropertyType 5)])]
+    (is (= 4 total))
+    (is (nil? next))
+    (is (= ["123"] (map :source-id entries)) "deduped; floor plans and land dropped")
+    (is (every? p/valid-entry? entries))
+    (testing "entries carry their listing, with its version"
+      (let [[e] entries]
+        (is (= (:version e) (get-in e [:listing :version])))
+        (is (= [(:listing e)] (p/listings (rf/->RedfinSource nil nil) entries)))))))
+
+(deftest a-capped-box-says-it-holds-more
+  (is (= (inc rf/cap) (:total (page (repeat rf/cap home))))))
+
+(deftest the-version-changes-with-the-listing
+  (let [v #(:version (first (:entries (page [%]))))]
+    (is (= (v home) (v home)))
+    (is (not= (v home) (v (assoc home :price {:value 470000}))))
+    (is (not= (v home) (v (assoc home :photos {:value "0-3:0"}))))))
+
+(deftest no-changes-pages
+  (is (nil? (p/changes-page (rf/->RedfinSource nil nil) [0 0 1 1] nil))))

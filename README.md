@@ -38,6 +38,13 @@ docker compose logs -f app
 docker compose down                # the local AWS forgets everything
 ```
 
+The crawler runs only when asked. It crawls the real sites, politely, into the local AWS:
+
+```sh
+docker compose run --rm crawler run --region parker      # whatever is due: the first time, a full inventory
+docker compose run --rm crawler status --region parker   # passes, boxes and recent runs
+```
+
 The tests also need Java 21+ and the Clojure CLI. The integration tests start and remove the containers they need.
 
 ```sh

@@ -18,8 +18,8 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 
 | PR | What | Status |
 |---|---|---|
-| 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | In review |
-| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | Not started |
+| 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | Merged ([#9](https://github.com/jmshelby/photochem/pull/9)) |
+| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | In review |
 | 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | Not started |
 | 4 | Redfin on, after Realtor has backfilled | Not started |
 
@@ -31,8 +31,8 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
   `backend/resources/areas.edn` already has a center of [-104.99, 39.74] and a 45 km radius.
 - The crawler works out its own search units inside the region. Nobody lists the 20 towns.
 - Sources cap results per search (Realtor's offset window, Redfin's `num_homes` of 350), so units have to be small
-  enough to stay under the cap. Redfin already handles this by splitting a bbox into quadrants when the cap is hit
-  (`sources/redfin.clj` `search-bbox`). The same adaptive splitting is the model for every source.
+  enough to stay under the cap. Redfin already handled this by splitting a bbox into quadrants when the cap was hit. The same adaptive splitting
+  is now the model for every source (`crawl/region.clj`, `crawl/runner.clj`).
 - The area presets in `areas.edn` stay for the UI and session filters, but crawling no longer depends on them.
 
 ### Two kinds of run
@@ -128,9 +128,10 @@ were dropped: both are built for long runs, and both would split the crawl's log
 the source's saved state and the time (`crawl/plan.clj` `due`):
 
 1. Blocked by repeated 403s within the last 6 hours: nothing.
-2. An inventory is unfinished: continue it.
-3. No inventory has started in the last 24 hours: start one.
-4. The source can list its changes and none has run for 3 hours: a changes pass.
+2. The region is backfilled, the source can list its changes, and no pass has synced it for 3 hours: a changes pass. It
+   goes before an unfinished inventory, so a box that keeps failing can't hold up the changes.
+3. An inventory started in the last 24 hours is unfinished: continue it.
+4. No inventory has started in the last 24 hours: start one. An unfinished one older than that starts again.
 5. Otherwise nothing, and no run record.
 
 It stops starting work 2 minutes before its 15-minute timeout and saves progress after every box, so the next wake-up picks
@@ -151,15 +152,17 @@ on Lambda, a laptop or hq-mine-1, which also keeps the request rate per host rig
   details are fetched again, which brings it back.
 - **Duplicates.** Realtor lists some homes twice with different update dates. Only the newest entry per home counts,
   otherwise those homes would look changed on every pass. Listings the crawler skips (land, no photos) are skipped in the
-  inventory too, for the same reason.
+  inventory too, for the same reason. Both sides have to agree: the first local run found a home whose newer listing is
+  land (so its details now pick the newest listing worth storing), and homes without photos have a `photo_count` of
+  null, not 0.
 - **Failures.** A box that fails is recorded on the box and retried on the next wake-up. A listing that fails is counted and
   skipped, so one bad listing can't hold up its box.
 
 ### Removals
 
 Stale marking runs right after a completed inventory, for homes for sale (active, pending or contingent) not seen for 3 days.
-A home is only marked when at least one of its own sources completed an inventory in that time, so a source that's blocked
-for a week can't empty the pool. `mark-off-market!` leaves a home that was seen while it ran.
+A home is only marked when at least one of its own sources completed an inventory that started in that time
+(`inventory_complete_from`), so a source that's blocked for a week can't empty the pool. `mark-off-market!` leaves a home that was seen while it ran.
 
 ### Photos
 
@@ -172,7 +175,9 @@ and `source_id`):
 
 ### Running it
 
-- Locally: `docker compose run --rm crawler run --region parker` (a small region) against the emulator.
+- Locally: `docker compose run --rm crawler run --region parker` (a small region) against the emulator. `--pass
+  inventory` or `--pass changes` runs that pass whether it's due or not; `status` and `mark-stale --days N` are the
+  other commands. Outside Docker it's `clojure -M:crawl` in `backend/`.
 - Against a stage, from a laptop or hq-mine-1: the same CLI with `PHOTOCHEM_STAGE=<stage>` and credentials from
   `aws configure export-credentials --profile photochem --format env`. Those last at most an hour, so an unattended fallback
   on hq-mine-1 would need a key of its own; set that up only if a source starts blocking AWS.
@@ -180,6 +185,11 @@ and `source_id`):
   successful inventory for 2 days.
 
 ## Measured (fill in when done)
+
+- Parker locally (2026-12-18, `parker` = 8 km, one box): the first inventory stored 670 homes and 12,332 photo records in
+  29 s from 11 requests, at 26 requests a minute (the limit is 30). The next inventory made 4 requests, fetched no
+  details and only moved `last_seen` on all 671 homes. A changes pass right after made 1 request. This was the first
+  crawl with the Java HTTP client, and Realtor served it like the probe's Python client.
 
 - Backfill duration and request counts: …
 - Incremental run duration (typical): …

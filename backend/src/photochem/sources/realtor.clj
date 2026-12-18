@@ -1,9 +1,11 @@
 (ns photochem.sources.realtor
   "Realtor.com via the GraphQL API its web app uses (same approach as the open-source
    HomeHarvest library). Unlike HomeHarvest we keep each photo's `tags`, which give us
-   free room labels (kitchen, bedroom, floor_plan, aerial_view, ...)."
+   free room labels (kitchen, bedroom, floor_plan, aerial_view, ...).
+
+   Inventory and changes pages are one query over a polygon, newest change first; listings
+   come 100 homes per request, by id. See docs/aws/crawl-probe.md for the limits."
   (:require [clojure.string :as str]
-            [clojure.tools.logging :as log]
             [photochem.crawl.http :as http]
             [photochem.sources.protocol :as p]
             [photochem.util :as u]))
@@ -20,17 +22,31 @@
    "rdc-client-version" "3.0.2515"
    "x-is-bot" "false"})
 
-(defn search-query [page-size]
-  (str "query GetHomeSearch($search_location: SearchLocation, $offset: Int) { "
-       "homeSearch: home_search(query: { search_location: $search_location status: for_sale } "
-       "bucket: { sort: \"fractal_v1.1.3_fr\" } limit: " page-size " offset: $offset) { "
-       "count total results { property_id listing_id href permalink status list_price list_date "
-       "last_update_date flags { is_contingent is_pending is_new_construction } "
+(def listing-fields
+  (str "property_id listing_id href permalink status list_price list_date last_update_date "
+       "flags { is_contingent is_pending is_new_construction } "
        "description { type sqft beds baths_full baths_half lot_sqft year_built stories garage text } "
        "source { id listing_id } "
        "location { address { line city state_code postal_code coordinate { lon lat } } } "
        "primary_photo(https: true) { href } "
-       "photos(https: true) { title href tags { label } } } } }"))
+       "photos(https: true) { title href tags { label } }"))
+
+(def entry-fields
+  (str "property_id status list_price last_update_date photo_count flags { is_contingent is_pending } "
+       "description { type } location { address { coordinate { lon lat } } }"))
+
+(defn polygon
+  "[w s e n] -> the GraphQL literal of its polygon."
+  [[w s e n]]
+  (let [pt (fn [x y] (format "[%.6f,%.6f]" (double x) (double y)))]
+    (str "{ type: \"Polygon\", coordinates: [[" (str/join "," [(pt w s) (pt e s) (pt e n) (pt w n) (pt w s)]) "]] }")))
+
+(defn home-search
+  "The query for homes for sale matching criteria, newest change first."
+  [criteria fields limit offset]
+  (str "query GetHomeSearch { s: home_search(query: { status: for_sale " criteria " } "
+       "sort: [{ field: last_update_date, direction: desc }] limit: " limit " offset: " offset ") { "
+       "total results { " fields " } } }"))
 
 ;; ---------------------------------------------------------------- normalization
 
@@ -63,6 +79,7 @@
         mls (:source r)]
     {:source "realtor"
      :source-id (str (:property_id r))
+     :version (:last_update_date r)
      :url (or (:href r)
               (some->> (:permalink r) (str "https://www.realtor.com/realestateandhomes-detail/")))
      :status (status-of r)
@@ -81,55 +98,75 @@
 
 (def skip-types #{"land" "farm" "mobile"})
 
+(defn- coordinate [r]
+  (let [{:keys [lon lat]} (get-in r [:location :address :coordinate])]
+    (when (and lon lat) [(double lon) (double lat)])))
+
+(defn entry
+  "An inventory result -> Entry, or nil for homes the crawler never stores (land, no photos),
+   which would otherwise look new on every pass."
+  [r]
+  ;; photo_count is null, not 0, for homes without photos
+  (when-not (or (skip-types (get-in r [:description :type])) (not (pos? (or (:photo_count r) 0))))
+    {:source-id (str (:property_id r))
+     :version (:last_update_date r)
+     :price (:list_price r)
+     :status (status-of r)
+     :location (coordinate r)}))
+
+(defn- newest-per-home [listings]
+  (vals (reduce (fn [m l]
+                  (let [kept (get m (:source-id l))]
+                    (if (and kept (neg? (compare (str (:version l)) (str (:version kept))))) m (assoc m (:source-id l) l))))
+                {} listings)))
+
 ;; ---------------------------------------------------------------- fetching
 
-(defn- location-of [query]
-  (or (:location query) (:zip query)
-      (throw (ex-info "realtor source supports :location or :zip queries" {:query query}))))
+(def ids-per-request
+  "200 ids returned 204 rows, cut off at 200: some homes have two listings."
+  100)
 
-(defn fetch-page
-  "Returns {:total n :results [...]} for one page."
-  [http page-size query offset]
-  (let [body (u/->json {:operationName "GetHomeSearch"
-                        :query (search-query page-size)
-                        :variables {:search_location {:location (location-of query)}
-                                    :offset offset}})
-        resp (http/request http {:method :post :url gql-url :headers headers :body body})
+(defn- post! [http query]
+  (let [resp (http/request http {:method :post :url gql-url :headers headers
+                                 :body (u/->json {:operationName "GetHomeSearch" :query query :variables {}})})
         data (u/<-json (:body resp))]
     (when-let [errs (seq (:errors data))]
       (throw (ex-info (str "Realtor GraphQL error: " (:message (first errs))) {:errors errs})))
-    (let [hs (get-in data [:data :homeSearch])]
-      {:total (or (:total hs) 0) :results (vec (:results hs))})))
+    (get-in data [:data :s])))
 
-(defn- paged-results
-  "Lazily pages through results until exhausted, `limit` reached or the window cap."
-  [fetch page-size max-results limit]
-  (letfn [(step [offset seen-total]
-            (lazy-seq
-             (when (and (< offset max-results)
-                        (or (nil? limit) (< offset limit))
-                        (or (nil? seen-total) (< offset seen-total)))
-               (let [{:keys [total results]} (fetch offset)]
-                 (when (and (zero? offset) (> total max-results))
-                   (log/warn "Search has" total "results; only the first" max-results
-                             "are reachable — split this area into zip codes"))
-                 (when (seq results)
-                   (concat results (step (+ offset page-size) total)))))))]
-    (cond->> (step 0 nil) limit (take limit))))
+(defn- page [fetch page-size max-offset box cursor]
+  (let [offset (or cursor 0)
+        {:keys [total results]} (fetch box offset)
+        total (or total 0)
+        next-offset (+ offset page-size)]
+    {:total total
+     :entries (into [] (keep entry) results)
+     :next (when (and (= page-size (count results)) (< next-offset total) (<= next-offset max-offset))
+             next-offset)}))
 
-(defrecord RealtorSource [http page-size max-results fixture-pages]
+(defn- usable? [l] (and (not (skip-types (:property-type l))) (seq (:photos l))))
+
+(defrecord RealtorSource [http page-size max-offset fixture]
   p/Source
   (source-name [_] "realtor")
-  (supports? [_ kind] (contains? #{:location :zip} kind))
-  (search [_ query {:keys [limit]}]
-    (let [fetch (if fixture-pages
-                  (fn [offset] (or (get fixture-pages (quot offset page-size)) {:total 0 :results []}))
-                  (fn [offset] (fetch-page http page-size query offset)))]
-      (->> (paged-results fetch page-size max-results nil)
-           (map normalize)
-           (remove #(skip-types (:property-type %)))
-           (remove #(empty? (:photos %)))
-           (#(if limit (take limit %) %)))))
+  (inventory-page [_ box cursor]
+    (page (if fixture
+            (fn [_ offset] {:total (count fixture) :results (->> fixture (drop offset) (take page-size))})
+            (fn [box offset] (post! http (home-search (str "boundary: " (polygon box)) entry-fields page-size offset))))
+          page-size max-offset box cursor))
+  (changes-page [this box cursor]
+    ;; the inventory is already newest first
+    (p/inventory-page this box cursor))
+  (listings [_ entries]
+    (let [ids (distinct (map :source-id entries))
+          results (if fixture
+                    (let [wanted (set ids)] (filter #(wanted (str (:property_id %))) fixture))
+                    (mapcat (fn [chunk]
+                              (:results (post! http (home-search (str "property_id: " (u/->json chunk)) listing-fields
+                                                                 (* 2 ids-per-request) 0))))
+                            (partition-all ids-per-request ids)))]
+      ;; a home can have a newer listing that's land, which its inventory entry skipped
+      (->> results (map normalize) (filter usable?) newest-per-home vec)))
   (photo-url [_ source-url size]
     (let [suffix (case size
                    :small "od-w480_h360.jpg"
@@ -139,12 +176,9 @@
       (str/replace source-url #"s\.jpg$" suffix))))
 
 (defn create
-  "ctx: {:config cfg :http http-client :fixture path-or-nil}"
+  "ctx: {:config cfg :http http-client :fixture path-or-nil}. A fixture file is a vector of
+   {:total :results} pages of full results, served for any box."
   [{:keys [config http fixture]}]
-  (let [{:keys [page-size max-results-per-search]} (:crawl config)
-        pages (when fixture
-                (let [d (u/<-json (slurp fixture))]
-                  ;; fixture file: vector of {:total :results} pages
-                  (vec d)))]
-    (->RealtorSource http (if pages (max 1 (count (:results (first pages)))) (or page-size 200))
-                     (or max-results-per-search 2000) pages)))
+  (let [{:keys [page-size max-offset]} (:crawl config)]
+    (->RealtorSource http (or page-size 200) (or max-offset 10000)
+                     (when fixture (vec (mapcat :results (u/<-json (slurp fixture))))))))
