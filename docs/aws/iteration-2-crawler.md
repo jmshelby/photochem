@@ -19,8 +19,8 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 | PR | What | Status |
 |---|---|---|
 | 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | Merged ([#9](https://github.com/jmshelby/photochem/pull/9)) |
-| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | In review |
-| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | Not started |
+| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | Merged ([#10](https://github.com/jmshelby/photochem/pull/10)) |
+| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | In review |
 | 4 | Redfin on, after Realtor has backfilled | Not started |
 
 ## Required behaviours
@@ -181,6 +181,11 @@ and `source_id`):
 - Against a stage, from a laptop or hq-mine-1: the same CLI with `PHOTOCHEM_STAGE=<stage>` and credentials from
   `aws configure export-credentials --profile photochem --format env`. Those last at most an hour, so an unattended fallback
   on hq-mine-1 would need a key of its own; set that up only if a source starts blocking AWS.
+- On AWS: `photochem-<stage>-crawl` (alias `live`) takes `{"source", "region", "pass", "dry_run"}`, all optional; the
+  prod schedule sends `{"source": "realtor"}`. `dry_run` says what's due and crawls nothing, and the Lambda does one at
+  startup, before SnapStart's snapshot, so a deploy fails if the crawler can't load or read its table. A failed run is
+  thrown after it's recorded, so it counts in the function's `Errors` metric; there are no retries, because the next
+  wake-up continues anyway. A preview has no schedule: invoke it by hand (see [infra](../../infra/README.md)).
 - `crawler status` shows each box's last completed inventory, whether the region is backfilled, and the boxes without a
   successful inventory for 2 days.
 

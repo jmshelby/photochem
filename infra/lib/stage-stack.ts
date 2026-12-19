@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps, Validations } from "aws-cdk-lib";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
@@ -77,49 +79,104 @@ export class StageStack extends Stack {
       });
     }
 
-    const logGroup = new logs.LogGroup(this, "HealthLogs", {
-      logGroupName: `/aws/lambda/${name}-health`,
-      retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
-      removalPolicy,
-    });
-    const role = new iam.Role(this, "HealthRole", {
-      roleName: `${name}-health`,
-      assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
-    });
-    logGroup.grantWrite(role);
-    // table.grant would include every index
-    role.addToPolicy(
-      new iam.PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [table.tableArn] }),
-    );
+    // one Java 21 function with SnapStart, its log group and its role, published behind `live`
+    const javaFunction = (id: string, fn: string, opts: {
+      description: string;
+      handler: string;
+      timeout: Duration;
+      tablePolicy: iam.PolicyStatement;
+      retryAttempts?: number;
+    }) => {
+      const logGroup = new logs.LogGroup(this, `${id}Logs`, {
+        logGroupName: `/aws/lambda/${name}-${fn}`,
+        retention: isProd ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.ONE_WEEK,
+        removalPolicy,
+      });
+      const role = new iam.Role(this, `${id}Role`, {
+        roleName: `${name}-${fn}`,
+        assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
+      });
+      logGroup.grantWrite(role);
+      role.addToPolicy(opts.tablePolicy);
+      const f = new lambda.Function(this, id, {
+        functionName: `${name}-${fn}`,
+        description: opts.description,
+        runtime: lambda.Runtime.JAVA_21,
+        architecture: lambda.Architecture.ARM_64,
+        handler: opts.handler,
+        // any folder will do where it's never deployed
+        code: lambda.Code.fromAsset(props.jar ?? fileURLToPath(new URL("../bin", import.meta.url))),
+        snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
+        memorySize: 1769, // one full CPU
+        timeout: opts.timeout,
+        // the account's 1,000 are shared with Rexoner
+        reservedConcurrentExecutions: 2,
+        retryAttempts: opts.retryAttempts,
+        environment: { PHOTOCHEM_STAGE: stage },
+        role,
+        logGroup,
+      });
+      Validations.of(f).acknowledge(
+        {
+          id: "AwsSolutions-L1",
+          reason: "Java 21 on purpose: it's what CI builds and tests with",
+        },
+        {
+          id: "Annotation::@aws-cdk/aws-lambda:snapStartRequirePublish",
+          reason: "The live alias below publishes a version",
+        },
+      );
+      return new lambda.Alias(this, `${id}Live`, { aliasName: "live", version: f.currentVersion });
+    };
 
-    const health = new lambda.Function(this, "Health", {
-      functionName: `${name}-health`,
+    // table.grant would include every index
+    javaFunction("Health", "health", {
       description: "Can this stage read its table? The smoke check after every deploy",
-      runtime: lambda.Runtime.JAVA_21,
-      architecture: lambda.Architecture.ARM_64,
       handler: "photochem.aws.handlers.health",
-      // any folder will do where it's never deployed
-      code: lambda.Code.fromAsset(props.jar ?? fileURLToPath(new URL("../bin", import.meta.url))),
-      snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
-      memorySize: 1769, // one full CPU
       timeout: Duration.seconds(30),
-      // the account's 1,000 are shared with Rexoner
-      reservedConcurrentExecutions: 2,
-      environment: { PHOTOCHEM_STAGE: stage },
-      role,
-      logGroup,
+      tablePolicy: new iam.PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [table.tableArn] }),
     });
-    Validations.of(health).acknowledge(
-      {
-        id: "AwsSolutions-L1",
-        reason: "Java 21 on purpose: it's what CI builds and tests with",
-      },
-      {
-        id: "Annotation::@aws-cdk/aws-lambda:snapStartRequirePublish",
-        reason: "The live alias below publishes a version",
-      },
-    );
-    new lambda.Alias(this, "HealthLive", { aliasName: "live", version: health.currentVersion });
+
+    const crawlPolicy = new iam.PolicyStatement({
+      actions: [
+        "dynamodb:BatchGetItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:TransactWriteItems",
+        "dynamodb:UpdateItem",
+      ],
+      resources: [table.tableArn, `${table.tableArn}/index/*`],
+    });
+    const crawl = javaFunction("Crawl", "crawl", {
+      description: "One wake-up of the crawler: whatever is due for a source, until 2 minutes before the timeout",
+      handler: "photochem.aws.handlers.crawl",
+      timeout: Duration.minutes(15),
+      tablePolicy: crawlPolicy,
+      // the next wake-up picks up where a failed one stopped
+      retryAttempts: 0,
+    });
+    Validations.of(crawl.lambda.role!).acknowledge({
+      id: "AwsSolutions-IAM5",
+      reason: "The only wildcard is the stage table's own indexes, which the crawler queries",
+    });
+
+    // Only prod crawls on its own. A preview crawls when someone invokes it, so open PRs don't
+    // add to what the listing sites see.
+    if (isProd) {
+      new events.Rule(this, "CrawlRealtor", {
+        ruleName: `${name}-crawl-realtor`,
+        description: "Wakes the crawler for realtor.com every 15 minutes",
+        schedule: events.Schedule.rate(Duration.minutes(15)),
+        targets: [
+          new targets.LambdaFunction(crawl, {
+            event: events.RuleTargetInput.fromObject({ source: "realtor" }),
+            retryAttempts: 0,
+          }),
+        ],
+      });
+    }
 
     new CfnOutput(this, "TableName", { value: table.tableName });
   }

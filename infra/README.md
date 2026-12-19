@@ -22,7 +22,19 @@ To look at a stage:
 ```sh
 aws lambda invoke --profile photochem --function-name photochem-pr-<n>-health --qualifier live /dev/stdout
 aws logs tail --profile photochem /aws/lambda/photochem-pr-<n>-health
+
+# what the crawler would do next, without crawling
+aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --qualifier live \
+  --cli-binary-format raw-in-base64-out --payload '{"dry_run": true}' /dev/stdout
+# one wake-up, up to 15 minutes: run it again until the region is backfilled
+aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --qualifier live \
+  --cli-binary-format raw-in-base64-out --cli-read-timeout 0 --payload '{"source": "realtor"}' /dev/stdout
+# how far it got
+(cd ../backend && eval "$(aws configure export-credentials --profile photochem --format env)" && \
+  PHOTOCHEM_STAGE=pr-<n> clojure -M:crawl status)
 ```
+
+Only prod crawls on a schedule (realtor every 15 minutes); a preview crawls only when invoked.
 
 ## By hand, in this order
 
