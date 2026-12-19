@@ -196,6 +196,16 @@ and `source_id`):
   details and only moved `last_seen` on all 671 homes. A changes pass right after made 1 request. This was the first
   crawl with the Java HTTP client, and Realtor served it like the probe's Python client.
 
-- Backfill duration and request counts: …
+- Denver metro backfill on a preview (2026-12-19, `pr-11`, from Lambda): one wake-up of 12 min 35 s. 233 requests to
+  Realtor, all 200, at 18.6 a minute, over 22 boxes. 12,924 homes: 12,887 created and 31 merged into a home already
+  stored, with 239,161 photo records, at most 20 per home. Realtor serves the Java client from AWS too.
+  - 6 listings failed on DynamoDB throttling, 4 tries each, and were stored by the next inventory. The likely cause is
+    GSI3: every pending photo shares one partition key (`PSTATUS#pending_download`), and a key takes at most 1,000
+    writes a second. `photochem-admin` can't read CloudWatch metrics, so that's unconfirmed. It only matters for a
+    backfill's burst; iteration 3's downloader and sweeper work far below that rate.
+  - The client now tries a call 10 times (`:store :max-attempts`), without the SDK's retry budget.
+- A second inventory right after: 103 requests over two wake-ups, 12,905 homes touched, 18 fetched (7 created: the 6
+  that had failed and 1 new home; 11 changed). One box failed on a DynamoDB 500, 4 tries in a row, and the next wake-up
+  finished it in 11 requests.
 - Incremental run duration (typical): …
 - Cost per day of continuous sync: …
