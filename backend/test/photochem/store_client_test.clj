@@ -2,13 +2,22 @@
   "The DynamoDB operations under photochem.store, against the emulator."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [photochem.store.client :as client]
-            [photochem.test-util :as tu]))
+            [photochem.test-util :as tu])
+  (:import (software.amazon.awssdk.services.dynamodb DynamoDbClient)))
 
 (use-fixtures :once tu/with-store)
 (use-fixtures :each tu/empty-table)
 
 (defn- item [pk & [m]] (merge {:PK pk :SK "META"} m))
 (defn- key-of [pk] {:PK pk :SK "META"})
+
+(deftest retries-a-failing-call-as-often-as-configured
+  (let [retries (fn [cfg] (let [{:keys [^DynamoDbClient ddb]} (client/connect (merge {:table "t" :region "us-east-1"} cfg))]
+                            (try (-> ddb .serviceClientConfiguration .overrideConfiguration .retryStrategy .get .maxAttempts)
+                                 (finally (.close ddb)))))]
+    (is (= 10 (retries {:max-attempts 10})))
+    (is (= 3 (retries {})) "the SDK's standard number without the setting")
+    (is (= 10 (get-in (tu/test-config) [:store :max-attempts])) "the setting")))
 
 (deftest get-items-reads-many-keys-in-batches
   (let [pks (mapv #(str "K#" %) (range 230))]

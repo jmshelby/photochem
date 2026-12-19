@@ -196,12 +196,72 @@ describe("stages", () => {
     preview.hasResourceProperties("AWS::Lambda::Alias", { Name: "live" });
   });
 
-  it("let health only read single items", () => {
-    const statements = Object.values(preview.findResources("AWS::IAM::Policy")).flatMap(
-      (p) => p["Properties"].PolicyDocument.Statement as Statement[],
+  // the statements of the role named photochem-pr-7-<fn>
+  const tableActions = (fn: string) => {
+    const [roleId] = Object.keys(
+      preview.findResources("AWS::IAM::Role", { Properties: { RoleName: `photochem-pr-7-${fn}` } }),
     );
-    const actions = statements.flatMap((s) => list(s.Action));
-    expect(actions.filter((a) => a.startsWith("dynamodb:"))).toEqual(["dynamodb:GetItem"]);
+    return Object.values(preview.findResources("AWS::IAM::Policy"))
+      .filter((p) => p["Properties"].Roles.some((r: any) => r.Ref === roleId))
+      .flatMap((p) => p["Properties"].PolicyDocument.Statement as Statement[])
+      .filter((s) => list(s.Action).some((a) => a.startsWith("dynamodb:")));
+  };
+
+  it("let health only read single items", () => {
+    expect(tableActions("health").flatMap((s) => list(s.Action))).toEqual(["dynamodb:GetItem"]);
+  });
+
+  it("run the crawler for up to 15 minutes, never twice for one wake-up", () => {
+    preview.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "photochem-pr-7-crawl",
+      Handler: "photochem.aws.handlers.crawl",
+      Timeout: 900,
+      SnapStart: { ApplyOn: "PublishedVersions" },
+      ReservedConcurrentExecutions: 2,
+      Environment: { Variables: { PHOTOCHEM_STAGE: "pr-7" } },
+    });
+    preview.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+      FunctionName: Match.anyValue(),
+      MaximumRetryAttempts: 0,
+    });
+  });
+
+  it("let the crawler read and write items of its table, but never scan or change the table", () => {
+    const [statement, ...rest] = tableActions("crawl");
+    expect(rest).toEqual([]);
+    expect(list(statement!.Action).sort()).toEqual([
+      "dynamodb:BatchGetItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:Query",
+      "dynamodb:TransactWriteItems",
+      "dynamodb:UpdateItem",
+    ]);
+    expect(JSON.stringify(statement!.Resource)).toMatch(/\/index\/\*/);
+  });
+
+  it("crawl on a schedule only on prod: realtor every 15 minutes", () => {
+    expect(preview.findResources("AWS::Events::Rule")).toEqual({});
+    prod.resourceCountIs("AWS::Events::Rule", 1);
+    const [aliasId] = Object.keys(
+      prod.findResources("AWS::Lambda::Alias", {
+        Properties: { Name: "live", FunctionName: { Ref: Match.stringLikeRegexp("^Crawl") } },
+      }),
+    );
+    expect(aliasId).toBeDefined();
+    prod.hasResourceProperties("AWS::Events::Rule", {
+      Name: "photochem-prod-crawl-realtor",
+      ScheduleExpression: "rate(15 minutes)",
+      State: "ENABLED",
+      Targets: [
+        Match.objectLike({
+          Arn: { Ref: aliasId },
+          Input: JSON.stringify({ source: "realtor" }),
+          RetryPolicy: { MaximumRetryAttempts: 0 },
+        }),
+      ],
+    });
   });
 });
 

@@ -19,8 +19,8 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 | PR | What | Status |
 |---|---|---|
 | 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | Merged ([#9](https://github.com/jmshelby/photochem/pull/9)) |
-| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | In review |
-| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | Not started |
+| 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | Merged ([#10](https://github.com/jmshelby/photochem/pull/10)) |
+| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | In review |
 | 4 | Redfin on, after Realtor has backfilled | Not started |
 
 ## Required behaviours
@@ -181,6 +181,11 @@ and `source_id`):
 - Against a stage, from a laptop or hq-mine-1: the same CLI with `PHOTOCHEM_STAGE=<stage>` and credentials from
   `aws configure export-credentials --profile photochem --format env`. Those last at most an hour, so an unattended fallback
   on hq-mine-1 would need a key of its own; set that up only if a source starts blocking AWS.
+- On AWS: `photochem-<stage>-crawl` (alias `live`) takes `{"source", "region", "pass", "dry_run"}`, all optional; the
+  prod schedule sends `{"source": "realtor"}`. `dry_run` says what's due and crawls nothing, and the Lambda does one at
+  startup, before SnapStart's snapshot, so a deploy fails if the crawler can't load or read its table. A failed run is
+  thrown after it's recorded, so it counts in the function's `Errors` metric; there are no retries, because the next
+  wake-up continues anyway. A preview has no schedule: invoke it by hand (see [infra](../../infra/README.md)).
 - `crawler status` shows each box's last completed inventory, whether the region is backfilled, and the boxes without a
   successful inventory for 2 days.
 
@@ -191,6 +196,16 @@ and `source_id`):
   details and only moved `last_seen` on all 671 homes. A changes pass right after made 1 request. This was the first
   crawl with the Java HTTP client, and Realtor served it like the probe's Python client.
 
-- Backfill duration and request counts: …
+- Denver metro backfill on a preview (2026-12-19, `pr-11`, from Lambda): one wake-up of 12 min 35 s. 233 requests to
+  Realtor, all 200, at 18.6 a minute, over 22 boxes. 12,924 homes: 12,887 created and 31 merged into a home already
+  stored, with 239,161 photo records, at most 20 per home. Realtor serves the Java client from AWS too.
+  - 6 listings failed on DynamoDB throttling, 4 tries each, and were stored by the next inventory. The likely cause is
+    GSI3: every pending photo shares one partition key (`PSTATUS#pending_download`), and a key takes at most 1,000
+    writes a second. `photochem-admin` can't read CloudWatch metrics, so that's unconfirmed. It only matters for a
+    backfill's burst; iteration 3's downloader and sweeper work far below that rate.
+  - The client now tries a call 10 times (`:store :max-attempts`), without the SDK's retry budget.
+- A second inventory right after: 103 requests over two wake-ups, 12,905 homes touched, 18 fetched (7 created: the 6
+  that had failed and 1 new home; 11 changed). One box failed on a DynamoDB 500, 4 tries in a row, and the next wake-up
+  finished it in 11 requests.
 - Incremental run duration (typical): …
 - Cost per day of continuous sync: …
