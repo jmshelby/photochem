@@ -124,15 +124,21 @@ were dropped: both are built for long runs, and both would split the crawl's log
 
 ### One scheduled Lambda per source
 
-`photochem-<stage>-crawl` wakes every 15 minutes for each source (only prod has the schedule). What it does depends only on
+`photochem-<stage>-crawl` wakes every 15 minutes from 09:00 to 10:45 UTC, each day (only prod has the schedule). What it does depends only on
 the source's saved state and the time (`crawl/plan.clj` `due`):
 
 1. Blocked by repeated 403s within the last 6 hours: nothing.
-2. The region is backfilled, the source can list its changes, and no pass has synced it for 3 hours: a changes pass. It
+2. The region is backfilled, changes passes are on for the source (`:changes?`, now off), and no pass has synced it for 3 hours: a changes pass. It
    goes before an unfinished inventory, so a box that keeps failing can't hold up the changes.
-3. An inventory started in the last 24 hours is unfinished: continue it.
-4. No inventory has started in the last 24 hours: start one. An unfinished one older than that starts again.
+3. An inventory started in the last 44 hours is unfinished: continue it.
+4. No inventory has started in the last 44 hours: start one. An unfinished one older than that starts again.
 5. Otherwise nothing, and no run record.
+
+So realtor gets one full inventory every other day, usually done in the first wake-up or two; the rest of the window, and
+the next day's, are for finishing one that failed or ran long. Until 2026-12-26 the plan was a wake-up every 15 minutes all
+day, a changes pass every 3 hours and a daily inventory. A prototype doesn't need homes that fresh, and this costs less
+([estimates](#measured-fill-in-when-done)). It has to be the inventory that stays: only an inventory notices homes that left the market. To get
+the old schedule back, change the rule in `infra/lib/stage-stack.ts`, and `:changes?` and `:inventory-every-hours` in `config.edn`.
 
 It stops starting work 2 minutes before its 15-minute timeout and saves progress after every box, so the next wake-up picks
 up anything unfinished. A lease per source (`LEASE#<source>`) keeps two runs of one source from overlapping, whether they're
@@ -144,7 +150,7 @@ on Lambda, a laptop or hq-mine-1, which also keeps the request rate per host rig
   than the source can page through (2,000 for Realtor, Redfin's cap of 350) is split in four, and the split is remembered
   (`UNIT#<path>` items), so later passes don't repeat it. Listings outside the region's circle are ignored. After the last
   box: `backfilled_at` is set the first time, and stale homes are marked.
-- **Changes.** Realtor only. Pages the whole region newest-first by `last_update_date` and stops at 1 hour before the start
+- **Changes.** Realtor only, and off for now. Pages the whole region newest-first by `last_update_date` and stops at 1 hour before the start
   of the last successful pass.
 - **Comparing.** Both passes compare each listing to its stored source listing by `version` (Realtor's `last_update_date`,
   a hash of the listing for Redfin), price and status. Unknown or different: fetch details (100 per request on Realtor) and
@@ -213,4 +219,9 @@ and `source_id`):
   that had failed and 1 new home; 11 changed). One box failed on a DynamoDB 500, 4 tries in a row, and the next wake-up
   finished it in 11 requests. DynamoDB returned 52 of those to `UpdateItem`, all within one minute: a fault on its side.
 - Incremental run duration (typical): …
+- Cost: the backfill was about $1.05 of DynamoDB writes, and the inventory after it $0.034 (54,440 write units).
+  - Estimates for a month: about $1.10 with an inventory every other day, $1.80 daily, and $2 with the first plan. They
+    assume about 1,000 changed homes a day, which is a rough guess.
+  - DynamoDB's free throughput is only for provisioned tables, so on-demand writes are billed from the first one. Lambda,
+    logs and table storage stay within the free tier.
 - Cost per day of continuous sync: …

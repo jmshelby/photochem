@@ -164,11 +164,13 @@ export class StageStack extends Stack {
 
     // Only prod crawls on its own. A preview crawls when someone invokes it, so open PRs don't
     // add to what the listing sites see.
+    // An inventory is due every other day (config.edn :inventory-every-hours) and takes one or two
+    // wake-ups. The rest of the day's window is for finishing a slow or failed one.
     if (isProd) {
       new events.Rule(this, "CrawlRealtor", {
         ruleName: `${name}-crawl-realtor`,
-        description: "Wakes the crawler for realtor.com every 15 minutes",
-        schedule: events.Schedule.rate(Duration.minutes(15)),
+        description: "Wakes the crawler for realtor.com every 15 minutes from 09:00 to 10:45 UTC",
+        schedule: events.Schedule.cron({ minute: "0/15", hour: "9-10" }),
         targets: [
           new targets.LambdaFunction(crawl, {
             event: events.RuleTargetInput.fromObject({ source: "realtor" }),

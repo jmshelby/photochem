@@ -34,7 +34,7 @@ aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --q
   PHOTOCHEM_STAGE=pr-<n> clojure -M:crawl status)
 ```
 
-Only prod crawls on a schedule (realtor every 15 minutes); a preview crawls only when invoked.
+Only prod crawls on a schedule (realtor every other day, in a window from 09:00 UTC); a preview crawls only when invoked.
 
 ## By hand, in this order
 

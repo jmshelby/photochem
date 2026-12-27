@@ -241,7 +241,7 @@ describe("stages", () => {
     expect(JSON.stringify(statement!.Resource)).toMatch(/\/index\/\*/);
   });
 
-  it("crawl on a schedule only on prod: realtor every 15 minutes", () => {
+  it("crawl on a schedule only on prod: realtor in a daily window", () => {
     expect(preview.findResources("AWS::Events::Rule")).toEqual({});
     prod.resourceCountIs("AWS::Events::Rule", 1);
     const [aliasId] = Object.keys(
@@ -252,7 +252,7 @@ describe("stages", () => {
     expect(aliasId).toBeDefined();
     prod.hasResourceProperties("AWS::Events::Rule", {
       Name: "photochem-prod-crawl-realtor",
-      ScheduleExpression: "rate(15 minutes)",
+      ScheduleExpression: "cron(0/15 9-10 * * ? *)",
       State: "ENABLED",
       Targets: [
         Match.objectLike({

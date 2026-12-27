@@ -23,7 +23,8 @@
   "What a wake-up should do for a source, given its saved state: nil, {:pass :changes},
    {:pass :inventory} or {:pass :inventory :resume? true}.
    Once the region is backfilled a due changes pass goes first, so a box that keeps failing
-   can't hold up the changes. An open inventory is resumed for a day, then started again."
+   can't hold up the changes. An open inventory is resumed until the next one is due, then
+   started again."
   [state now {:keys [inventory-every-hours changes-every-hours blocked-wait-hours changes?]}]
   (cond
     (since? (:blocked_at state) now blocked-wait-hours)

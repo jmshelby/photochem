@@ -24,15 +24,18 @@
                 :default 2.0}
          ;; what the deployed crawler keeps current: an area or group of areas.edn
          :region "denver-metro"
-         ;; :box-limit is the most homes a box may hold before it's split; :changes? whether
-         ;; the source can list its homes newest change first
-         :sources {"realtor" {:box-limit 2000 :changes? true}
+         ;; :box-limit is the most homes a box may hold before it's split; :changes? turns
+         ;; on changes passes between inventories, for a source that can list its homes newest
+         ;; change first (realtor can). Off to keep the prototype cheap
+         :sources {"realtor" {:box-limit 2000 :changes? false}
                    "redfin" {:box-limit 350}}
          :page-size 200
          ;; realtor refuses offsets past this
          :max-offset 10000
          :max-depth 7
-         :inventory-every-hours 24
+         ;; every other day: prod wakes the crawler in one short window a day, so this has to be
+         ;; under 48 hours, less that window
+         :inventory-every-hours 44
          :changes-every-hours 3
          ;; a changes pass reaches this far behind the start of the last one
          :changes-overlap-minutes 60

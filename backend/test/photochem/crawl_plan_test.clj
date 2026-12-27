@@ -1,6 +1,8 @@
 (ns photochem.crawl-plan-test
   (:require [clojure.test :refer [deftest is testing]]
+            [photochem.config :as config]
             [photochem.crawl.plan :as plan]
+            [photochem.crawl.runner :as runner]
             [photochem.store.codec :as codec])
   (:import (java.time Duration Instant)))
 
@@ -33,6 +35,34 @@
     (testing "a daily inventory"
       (is (= {:pass :inventory}
              (due (assoc synced :synced_at (ago 1) :inventory_started_at (ago 24.5) :inventory_finished_at (ago 24))))))))
+
+(defn- scheduled-passes
+  "The passes prod's schedule runs over `days`, as [day \"HH:mm\" pass], with the deployed settings.
+   Wake-ups come every 15 minutes from 09:00 to 10:45 UTC (infra/lib/stage-stack.ts). A pass
+   finishes within its wake-up, unless (unfinished? day) says that day's never do."
+  [days unfinished?]
+  (let [opts (runner/due-opts (:crawl (config/load-config)) "realtor")
+        day-0 (Instant/parse "2026-12-18T09:00:00Z")]
+    (loop [wakes (for [d (range days) q (range 8)] [d q]), state nil, passes []]
+      (if-let [[d q] (first wakes)]
+        (let [t (.plus day-0 (Duration/ofMinutes (+ (* d 24 60) (* q 15))))
+              at (codec/instant-str t)
+              {:keys [pass resume?] :as due} (plan/due state t opts)
+              state (cond-> state
+                      (and (= :inventory pass) (not resume?)) (assoc :inventory_started_at at)
+                      (and due (not (unfinished? d))) (assoc :synced_at at)
+                      (and (= :inventory pass) (not (unfinished? d)))
+                      (assoc :inventory_finished_at (codec/instant-str (.plusSeconds t 300)) :backfilled_at at))]
+          (recur (rest wakes) state (cond-> passes due (conj [d (subs (str t) 11 16) pass]))))
+        passes))))
+
+(deftest the-schedule-runs-an-inventory-every-other-day
+  (is (= [[0 "09:00" :inventory] [2 "09:00" :inventory] [4 "09:00" :inventory] [6 "09:00" :inventory]]
+         (scheduled-passes 8 (constantly false))))
+  (testing "one that a day's wake-ups can't finish goes on the next day"
+    (let [passes (scheduled-passes 4 #{0})]
+      (is (= 8 (count (filter (comp #{0} first) passes))))
+      (is (= [[1 "09:00" :inventory] [2 "09:00" :inventory]] (remove (comp #{0} first) passes))))))
 
 (deftest due-waits-after-a-block
   (is (nil? (due {:blocked_at (ago 5)})))

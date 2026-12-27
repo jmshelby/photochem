@@ -1,6 +1,6 @@
 (ns photochem.aws.handlers.crawl
   "Lambda: one wake-up of the crawler (photochem.crawl.runner), as the prod schedule sends it
-   every 15 minutes. Its input, every key optional:
+   in a short window every day. Its input, every key optional:
      {\"source\": \"realtor\" | \"redfin\"          default realtor
       \"region\": an area or group of areas.edn    default config :crawl :region
       \"pass\":   \"inventory\" | \"changes\"        instead of whatever is due
