@@ -23,7 +23,7 @@
 
 (def options
   [[nil "--region ID" "An area or group of areas.edn; defaults to config :crawl :region"]
-   [nil "--source NAME" "realtor or redfin" :default "realtor"]
+   [nil "--source NAME" "A source of config :crawl :sources" :default "realtor"]
    [nil "--pass PASS" "inventory or changes, instead of whatever is due"
     :parse-fn keyword :validate [#{:inventory :changes} "must be inventory or changes"]]
    [nil "--minutes N" "Start no work after N minutes; defaults to config :crawl :run-minutes"

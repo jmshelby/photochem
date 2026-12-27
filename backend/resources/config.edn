@@ -20,15 +20,13 @@
  :crawl {:user-agent "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
          ;; requests per second, per host
          :rate {"www.realtor.com" 0.5
-                "www.redfin.com" 0.4
                 :default 2.0}
          ;; what the deployed crawler keeps current: an area or group of areas.edn
          :region "denver-metro"
          ;; :box-limit is the most homes a box may hold before it's split; :changes? turns
          ;; on changes passes between inventories, for a source that can list its homes newest
          ;; change first (realtor can). Off to keep the prototype cheap
-         :sources {"realtor" {:box-limit 2000 :changes? false}
-                   "redfin" {:box-limit 350}}
+         :sources {"realtor" {:box-limit 2000 :changes? false}}
          :page-size 200
          ;; realtor refuses offsets past this
          :max-offset 10000

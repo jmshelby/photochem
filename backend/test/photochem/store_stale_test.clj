@@ -48,7 +48,7 @@
 
 (deftest the-caller-can-veto
   (plant! "a" {})
-  (is (false? (store/mark-off-market! (tu/store) "a" cutoff {:when (fn [p] (= "redfin" (:source (first (:sources p)))))})))
+  (is (false? (store/mark-off-market! (tu/store) "a" cutoff {:when (fn [p] (= "other" (:source (first (:sources p)))))})))
   (testing "and is asked about the stored home"
     (is (true? (store/mark-off-market! (tu/store) "a" cutoff {:when (fn [p] (= "realtor" (:source (first (:sources p)))))})))))
 

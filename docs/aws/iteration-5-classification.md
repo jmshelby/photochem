@@ -8,8 +8,7 @@ This one is split into sub-iterations, because it's where the cost decisions are
 Every photo the tags couldn't decide (`needs_model`) gets a category, subtype and comparable flag from a vision model,
 at a known, capped cost. That brings in:
 - primary vs secondary bedrooms and bathrooms;
-- finished vs unfinished basements;
-- Redfin-only homes.
+- finished vs unfinished basements.
 
 ## Required behaviours (all sub-iterations)
 

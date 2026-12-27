@@ -20,11 +20,11 @@ later iteration builds on them.
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | In progress |
 | 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
 | 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
-| 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms, basements and Redfin homes get classified by a vision model at a capped cost | Not started |
+| 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms and basements get classified by a vision model at a capped cost | Not started |
 | 6 | [Operations and hardening](iteration-6-operations.md) | Alarms, a dashboard, backups tested, a known cost per day | Not started |
 
 Background research:
-- [crawl-probe.md](crawl-probe.md): Realtor.com and Redfin both answer normally from AWS IPs (probed December 2026).
+- [crawl-probe.md](crawl-probe.md): Realtor.com answers normally from AWS IPs (probed December 2026).
 - [access-patterns.md](access-patterns.md): every query the app makes, and the DynamoDB key or index that serves it.
 - [classifier-options.md](classifier-options.md): Bedrock vs a GPU Lambda for the room classifier, with costs.
 

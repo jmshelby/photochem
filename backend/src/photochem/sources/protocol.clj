@@ -54,7 +54,7 @@
 
 (def Entry
   "A home in an inventory or changes page: enough to tell whether it changed. Sources whose
-   pages carry everything (Redfin) add the whole :listing."
+   pages carry everything can add the whole :listing."
   [:map
    [:source-id :string]
    [:version [:maybe :string]]

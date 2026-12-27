@@ -71,7 +71,7 @@ Each process is the same uberjar started with a role: `java -jar photochem.jar c
 | RentCast | free tier 50 requests/mo, then $0.20 each | ❌ no photo fields | – |
 | Repliers / SimplyRETS | $199/mo per MLS / ~$50/mo + MLS approval | ✅ | – paid fallback only |
 
-**Initial target: Realtor.com.** Redfin is #2. Zillow is #3 and needs a small `curl-impersonate` sidecar container used as a fetch proxy; it's deferred. The Realtor GraphQL query is ported from the open-source `homeharvest` (`realtor/queries.py`), keeping `photos { href tags { label } }`.
+**Initial target: Realtor.com.** Redfin is #2 (built, then [removed](sources.md#redfin-removed) in December 2026). Zillow is #3 and needs a small `curl-impersonate` sidecar container used as a fetch proxy; it's deferred. The Realtor GraphQL query is ported from the open-source `homeharvest` (`realtor/queries.py`), keeping `photos { href tags { label } }`.
 
 ### Pluggable and combinable
 - `Source` protocol: `(search [src area filters])` returns a lazy seq or channel of `NormalizedListing`. Each listing carries `:photos [{:url :position :source-labels}]`. `(photo-url [src photo size])` builds the URL for a given size.

@@ -1,7 +1,7 @@
-"""photochem crawl probe: can listing sources be reached from this network?
+"""photochem crawl probe: can Realtor.com be reached from this network?
 
 Runs as a Lambda handler or locally (python3 probe.py). Uses only the stdlib, and sends the
-same requests and headers as the photochem crawler (sources/realtor.clj, sources/redfin.clj).
+same requests and headers as the photochem crawler (sources/realtor.clj).
 """
 import json
 import time
@@ -107,31 +107,6 @@ def probe():
     if photo_url:
         r = fetch(photo_url)
         out["realtor_photo"] = {k: v for k, v in r.items() if k != "_body"}
-    # Redfin gis around Parker (same params as sources/redfin.clj fetch-bbox)
-    w, s, e, n = -104.85, 39.45, -104.67, 39.59
-    poly = f"{w} {s},{e} {s},{e} {n},{w} {n},{w} {s}"
-    q = urllib.parse.urlencode({"al": 1, "num_homes": 350, "poly": poly, "status": 9,
-                                "uipt": "1,2,3", "v": 8, "ord": "redfin-recommended-asc"})
-    r = fetch("https://www.redfin.com/stingray/api/gis?" + q,
-              headers={"User-Agent": UA, "Accept": "application/json"})
-    rf = {k: v for k, v in r.items() if k != "_body"}
-    rf["markers"] = markers(r["_body"])
-    body = r["_body"].decode("utf-8", "replace")
-    try:
-        d = json.loads(body[4:] if body.startswith("{}&&") else body)
-        homes = (d.get("payload") or {}).get("homes") or []
-        rf["resultCode"] = d.get("resultCode")
-        rf["homes"] = len(homes)
-        h = homes[0] if homes else None
-        if h:
-            mls = str((h.get("mlsId") or {}).get("value", ""))
-            photo = f"https://ssl.cdn-redfin.com/photo/{h.get('dataSourceId')}/bigphoto/{mls[-3:]}/{mls}_0.jpg"
-            pr = fetch(photo)
-            out["redfin_photo"] = {k: v for k, v in pr.items() if k != "_body"}
-    except Exception:
-        rf["parse"] = "not json"
-        rf["snippet"] = body[:200]
-    out["redfin_gis"] = rf
     try:
         out["egress_ip"] = fetch("https://checkip.amazonaws.com")["_body"].decode().strip()
     except Exception:

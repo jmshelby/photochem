@@ -9,7 +9,7 @@ Anyone with the link can use photochem end to end on their phone, at a custom do
 - see their top matches, with exteriors and details revealed.
 
 Comparisons are limited to the tag-decided categories from [iteration 3](iteration-3-photo-download.md): kitchen,
-living room, dining room, laundry, closet and office. Bedrooms, bathrooms and Redfin-only homes arrive with
+living room, dining room, laundry, closet and office. Bedrooms and bathrooms arrive with
 [iteration 5](iteration-5-classification.md), with no UI change.
 
 ## Required behaviours

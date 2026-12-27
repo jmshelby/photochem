@@ -40,10 +40,10 @@ and workers drain the queue.
 - **Tag classification, inline.** The `source-tags` step (`classify/backends/source_tags.clj`, using
   `taxonomy/realtor-tags` and its `:decides?` flag) runs right after the download.
   - The photo becomes `classified` (the tag decided) or `needs_model`. `needs_model` covers bedroom and bathroom
-    subtypes, ambiguous tags, and every Redfin photo.
+    subtypes and ambiguous tags.
   - The property's `comparable_categories` rollup updates (the derived-field logic in `classify/pipeline.clj`).
 - **Politeness and failures.**
-  - Per-host rate limits for the photo CDNs (`rdcpix.com`, `ssl.cdn-redfin.com`): configurable, starting at 2 rps.
+  - A per-host rate limit for the photo CDN (`rdcpix.com`): configurable, starting at 2 rps.
   - Retries with backoff. A 404 or 410 marks the photo `gone`, and repeated failures go to a DLQ.
   - A sweep re-enqueues photos stuck in flight, like today's `photos/sweep.clj`.
 - **Cleanup.** When a property is purged (`admin purge`, or a retention purge from iteration 6), its photo records go.
@@ -58,7 +58,7 @@ Model classification ([iteration 5](iteration-5-classification.md)) and serving 
 1. After the iteration 2 backfill, every `pending_download` photo ends `classified`, `needs_model`, `gone` or
    `duplicate` within the expected time (recorded below). Nothing is left in flight after a sweep.
 2. The S3 object count equals the number of distinct shas. Re-running the enqueue query adds 0 messages.
-3. A planted duplicate (the same listing through Realtor and Redfin) stores one object, and the near-duplicate is
+3. A planted duplicate (the same listing through two sources) stores one object, and the near-duplicate is
    marked.
 4. Tag-decided photos are classified without any model call. The number of properties with at least 3 comparable
    categories is recorded; it should be most Realtor listings.
