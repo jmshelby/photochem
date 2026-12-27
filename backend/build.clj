@@ -10,7 +10,7 @@
   (let [basis (b/create-basis {:project "deps.edn"})]
     (b/copy-dir {:src-dirs ["src" "resources"] :target-dir class-dir})
     (b/compile-clj {:basis basis :class-dir class-dir
-                    :ns-compile '[photochem.aws.handlers.health]
+                    :ns-compile '[photochem.aws.handlers.health photochem.aws.handlers.crawl]
                     :compile-opts {:direct-linking true}})
     (b/uber {:class-dir class-dir :uber-file jar :basis basis}))
   (println "Built" jar))

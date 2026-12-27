@@ -195,9 +195,11 @@
 
 ;; ------------------------------------------------------------------ a wake-up
 
-(defn- due-opts [{:keys [settings] :as ctx}]
+(defn due-opts
+  "The options photochem.crawl.plan/due takes for the source named src."
+  [settings src]
   (assoc (select-keys settings [:inventory-every-hours :changes-every-hours :blocked-wait-hours])
-         :changes? (boolean (:changes? (source-settings ctx)))))
+         :changes? (boolean (get-in settings [:sources src :changes?]))))
 
 (defn run!
   "One wake-up. ctx:
@@ -217,7 +219,7 @@
                 ctx (assoc ctx :state state :pool pool)
                 due (if pass
                       {:pass pass :resume? (and (= :inventory pass) (plan/inventory-open? state))}
-                      (plan/due state now (due-opts ctx)))]
+                      (plan/due state now (due-opts settings src)))]
             (if-not due
               (do (log/info "Nothing due for" src "in" (:id region)) {:outcome :nothing-due})
               (let [run {:id (u/time-id) :started_at (codec/instant-str now) :region (:id region) :source src

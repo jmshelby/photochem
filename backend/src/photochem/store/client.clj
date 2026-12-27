@@ -14,10 +14,13 @@
            (java.util Collection Map)
            (javax.net.ssl TrustManagerFactory)
            (software.amazon.awssdk.auth.credentials ProfileCredentialsProvider)
+           (software.amazon.awssdk.awscore.retry AwsRetryStrategy)
+           (software.amazon.awssdk.core.client.config ClientOverrideConfiguration)
            (software.amazon.awssdk.http TlsTrustManagersProvider)
            (software.amazon.awssdk.http.urlconnection UrlConnectionHttpClient)
            (software.amazon.awssdk.profiles ProfileFile ProfileFile$Type)
            (software.amazon.awssdk.regions Region)
+           (software.amazon.awssdk.retries StandardRetryStrategy StandardRetryStrategy$Builder)
            (software.amazon.awssdk.services.dynamodb DynamoDbClient DynamoDbClientBuilder)
            (software.amazon.awssdk.services.dynamodb.model
             BatchGetItemRequest BatchGetItemResponse CancellationReason ConditionalCheckFailedException
@@ -71,12 +74,25 @@
                                 (.build)))
       (.httpClientBuilder (.tlsTrustManagersProvider (UrlConnectionHttpClient/builder) (trust-only ca-file))))))
 
+(defn- retry-strategy
+  "The SDK's standard retries with backoff, max-attempts tries in all. Without the standard
+   retry budget, which gives up on retrying when many calls fail at once: a crawl's parallel
+   writes to a fresh table are throttled together, and should all wait their turn."
+  ^StandardRetryStrategy [max-attempts]
+  (let [^StandardRetryStrategy$Builder b (.toBuilder (AwsRetryStrategy/standardRetryStrategy))]
+    (.maxAttempts b (int (or max-attempts 3)))
+    (.circuitBreakerEnabled b false)
+    (.build b)))
+
 (defn connect
   "Without :emulator, uses AWS with the environment's own credentials (the Lambda role)."
-  [{:keys [table region emulator]}]
+  [{:keys [table region emulator max-attempts]}]
   (let [builder (doto (DynamoDbClient/builder)
                   (.region (Region/of region))
-                  (.httpClientBuilder (UrlConnectionHttpClient/builder)))]
+                  (.httpClientBuilder (UrlConnectionHttpClient/builder))
+                  (.overrideConfiguration (-> (ClientOverrideConfiguration/builder)
+                                              (.retryStrategy (retry-strategy max-attempts))
+                                              ^ClientOverrideConfiguration (.build))))]
     (when emulator (use-emulator builder emulator))
     {:ddb (.build builder) :table table}))
 
