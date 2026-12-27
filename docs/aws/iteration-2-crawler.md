@@ -12,7 +12,7 @@ anything:
 Each listing gets up to **20 photo records** (interiors preferred, as `merge/select-photos` does today), created as
 `pending_download`. Nothing is downloaded yet; that's [iteration 3](iteration-3-photo-download.md).
 
-The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally from AWS, so the crawler runs in AWS.
+The [crawl probe](crawl-probe.md) showed Realtor.com answers normally from AWS, so the crawler runs in AWS.
 
 ## Pull requests
 
@@ -20,8 +20,11 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 |---|---|---|
 | 1 | Store: batch reads, dropped photos, bumping `last_seen`, stale homes, the crawler's own records | Merged ([#9](https://github.com/jmshelby/photochem/pull/9)) |
 | 2 | The crawler running locally: paged sources, passes, the CLI and a compose service | Merged ([#10](https://github.com/jmshelby/photochem/pull/10)) |
-| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | In review |
-| 4 | Redfin on, after Realtor has backfilled | Not started |
+| 3 | On AWS: the crawl Lambda, a full backfill on a preview, the prod schedule | Merged ([#11](https://github.com/jmshelby/photochem/pull/11)) |
+| 4 | Redfin removed, instead of turned on ([why](../sources.md#redfin-removed)) | In review |
+
+This is a prototype's crawler: its job is to get enough real homes in to build and show the app. Fresher data, a second
+source and more hardening can wait until that's proven.
 
 ## Required behaviours
 
@@ -30,9 +33,8 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 - A region is defined once by its geometry: a center and radius, or a polygon. `denver-metro` in
   `backend/resources/areas.edn` already has a center of [-104.99, 39.74] and a 45 km radius.
 - The crawler works out its own search units inside the region. Nobody lists the 20 towns.
-- Sources cap results per search (Realtor's offset window, Redfin's `num_homes` of 350), so units have to be small
-  enough to stay under the cap. Redfin already handled this by splitting a bbox into quadrants when the cap was hit. The same adaptive splitting
-  is now the model for every source (`crawl/region.clj`, `crawl/runner.clj`).
+- Sources cap results per search (such as Realtor's offset window), so units have to be small
+  enough to stay under the cap. A box over it is split into quadrants, for every source (`crawl/region.clj`, `crawl/runner.clj`).
 - The area presets in `areas.edn` stay for the UI and session filters, but crawling no longer depends on them.
 
 ### Two kinds of run
@@ -59,7 +61,7 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
   guard).
   - Photos dropped from a listing are marked `removed` and kept out of comparisons, not deleted.
   - When a listing changes, its photo set is re-checked against the 20-photo cap.
-- **Cross-source.** The same home from Realtor and Redfin merges into one property, using the existing `merge.clj`
+- **Cross-source.** The same home from two sources merges into one property, using the existing `merge.clj`
   cascade: source id → MLS key → normalized address → ~30 m near-match. That way neither source's photos are
   stored twice. Photos also dedupe by content in iteration 3.
 
@@ -83,7 +85,7 @@ The [crawl probe](crawl-probe.md) showed Realtor.com and Redfin answer normally 
 - **Visibility.** "Last successful inventory per unit" and "is the region backfilled" are visible from the admin CLI.
   Whether they're also on `/api/stats` follows iteration 4's TBD on admin endpoints.
 - **Politeness.** Per-host politeness carries over, whatever the orchestration: the configured requests per second
-  (`config.edn :crawl :rate`, 0.5 rps Realtor, 0.4 Redfin), backoff on 429/5xx, and stopping a source after repeated
+  (`config.edn :crawl :rate`, 0.5 rps for Realtor), backoff on 429/5xx, and stopping a source after repeated
   403s (`crawl/http.clj`).
 - **No overlap.** Runs never overlap for the same source and region.
 - **Fallback.** If a source starts blocking AWS IPs, that source's runs can execute on hq-mine-1 instead: the same code,
@@ -147,13 +149,13 @@ on Lambda, a laptop or hq-mine-1, which also keeps the request rate per host rig
 ### Passes
 
 - **Inventory.** The region (any center and radius in `areas.edn`) is a box, split as a quadtree: a box with more listings
-  than the source can page through (2,000 for Realtor, Redfin's cap of 350) is split in four, and the split is remembered
+  than the source can page through (2,000 for Realtor) is split in four, and the split is remembered
   (`UNIT#<path>` items), so later passes don't repeat it. Listings outside the region's circle are ignored. After the last
   box: `backfilled_at` is set the first time, and stale homes are marked.
 - **Changes.** Realtor only, and off for now. Pages the whole region newest-first by `last_update_date` and stops at 1 hour before the start
   of the last successful pass.
-- **Comparing.** Both passes compare each listing to its stored source listing by `version` (Realtor's `last_update_date`,
-  a hash of the listing for Redfin), price and status. Unknown or different: fetch details (100 per request on Realtor) and
+- **Comparing.** Both passes compare each listing to its stored source listing by `version` (Realtor's `last_update_date`),
+  price and status. Unknown or different: fetch details (100 per request on Realtor) and
   `upsert-listing!`. The same: `touch-property!` only moves `last_seen`. If that returns a home that's `off_market`, its
   details are fetched again, which brings it back.
 - **Duplicates.** Realtor lists some homes twice with different update dates. Only the newest entry per home counts,
@@ -218,6 +220,11 @@ and `source_id`):
 - A second inventory right after: 103 requests over two wake-ups, 12,905 homes touched, 18 fetched (7 created: the 6
   that had failed and 1 new home; 11 changed). One box failed on a DynamoDB 500, 4 tries in a row, and the next wake-up
   finished it in 11 requests. DynamoDB returned 52 of those to `UpdateItem`, all within one minute: a fault on its side.
+- Denver metro backfill on prod (2026-12-27, the first scheduled window after the merge): one wake-up of 12 min 5 s. 220
+  requests, all 200, at 18.3 a minute, over 22 boxes. 12,090 listings, 12,056 homes (34 merged into a home already
+  stored), 222,976 photo records, at most 20 per home, no failures on a new table. That's 7% fewer homes than on
+  2026-12-19; the next inventory (2026-12-29) will show whether that's the holidays. The other wake-ups of the window found
+  nothing due, in about 2 seconds or less.
 - Incremental run duration (typical): …
 - Cost: the backfill was about $1.05 of DynamoDB writes, and the inventory after it $0.034 (54,440 write units).
   - Estimates for a month: about $1.10 with an inventory every other day, $1.80 daily, and $2 with the first plan. They

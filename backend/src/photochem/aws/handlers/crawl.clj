@@ -1,7 +1,7 @@
 (ns photochem.aws.handlers.crawl
   "Lambda: one wake-up of the crawler (photochem.crawl.runner), as the prod schedule sends it
    in a short window every day. Its input, every key optional:
-     {\"source\": \"realtor\" | \"redfin\"          default realtor
+     {\"source\": a source of config :crawl :sources, default realtor
       \"region\": an area or group of areas.edn    default config :crawl :region
       \"pass\":   \"inventory\" | \"changes\"        instead of whatever is due
       \"dry_run\": true}                            say what's due, crawl nothing
@@ -12,9 +12,8 @@
             [photochem.crawl.plan :as plan]
             [photochem.crawl.region :as region]
             [photochem.crawl.runner :as runner]
-            ;; compiled ahead of time with the handler; the registry only resolves them
+            ;; every source: compiled ahead of time with the handler; the registry only resolves them
             [photochem.sources.realtor]
-            [photochem.sources.redfin]
             [photochem.sources.registry :as registry]
             [photochem.store.crawls :as crawls]
             [photochem.system :as system]

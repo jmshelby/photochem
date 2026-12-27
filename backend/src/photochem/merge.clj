@@ -47,8 +47,8 @@
     :mls mls :mls_key (mls-key l)}))
 
 (def source-precedence
-  "Lower index wins when two sources disagree on a property field."
-  ["realtor" "fixture" "redfin" "zillow"])
+  "Lower index wins when two sources disagree on a property field; sources not listed come last."
+  ["realtor" "fixture"])
 
 (defn- rank [source] (let [i (.indexOf ^java.util.List source-precedence source)] (if (neg? i) 99 i)))
 

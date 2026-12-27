@@ -63,33 +63,33 @@
     (upsert! (assoc home :price 450000))
     (is (= 450000 (:price (property r))))))
 
-(def redfin
-  (assoc home :source "redfin" :source-id "F1" :url "https://f/1" :price 1
+(def other
+  (assoc home :source "other" :source-id "F1" :url "https://f/1" :price 1
          :photos [(photo "f1" 0) (photo "f2" 1)]))
 
 (deftest same-mls-number-merges
   (let [a (upsert! home {:max-photos 3})
         ;; far away and with another address, so only the MLS number can match
-        b (upsert! (assoc redfin :location [-105.5 40.0] :address {:line "1 Elsewhere Rd" :zip "80000"}) {:max-photos 3})
+        b (upsert! (assoc other :location [-105.5 40.0] :address {:line "1 Elsewhere Rd" :zip "80000"}) {:max-photos 3})
         p (property a)]
     (is (= (:property-id a) (:property-id b)))
     (is (= 500000 (:price p)) "realtor fields win")
-    (is (= #{"realtor" "redfin"} (set (map :source (:sources p)))))
+    (is (= #{"realtor" "other"} (set (map :source (:sources p)))))
     (is (= 1 (count (:new-photo-ids b))) "the photo cap counts the other source's photos")))
 
 (deftest same-address-merges
   (let [a (upsert! home)
-        b (upsert! (assoc redfin :location [-105.5 40.0] :mls {:name "redfin-ds94" :id "1"}
+        b (upsert! (assoc other :location [-105.5 40.0] :mls {:name "other-mls" :id "1"}
                           :address {:line "100 Main Street" :zip "80134"}))]
     (is (= (:property-id a) (:property-id b)))))
 
 (deftest nearby-home-from-another-source-merges-within-30-m
   (let [a (upsert! home)
         at (fn [id meters]
-             (upsert! (assoc redfin :source-id id :photos [] :mls nil
+             (upsert! (assoc other :source-id id :photos [] :mls nil
                              :location (north (:location home) meters)
                              :address {:line "100 N. Main St." :zip (str "8" id)})))]
-    ;; far ones first: once a Redfin listing has merged, no other Redfin listing can.
+    ;; far ones first: once a listing of the other source has merged, no other of its listings can.
     ;; Both directions, because one of them may fall in a cell the search doesn't read.
     (is (not= (:property-id a) (:property-id (at "0050" 50))) "50 m north")
     (is (not= (:property-id a) (:property-id (at "0051" -50))) "50 m south")
@@ -97,7 +97,7 @@
 
 (deftest the-house-next-door-does-not-merge
   (let [a (upsert! home)
-        b (upsert! (assoc redfin :mls {:name "redfin-ds94" :id "778"} :address {:line "102 Main St" :zip "80134"}
+        b (upsert! (assoc other :mls {:name "other-mls" :id "778"} :address {:line "102 Main St" :zip "80134"}
                           :location (north (:location home) 10)))]
     (is (not= (:property-id a) (:property-id b)))))
 
@@ -111,7 +111,7 @@
     (is (= (:property-id b) (:property-id b2)) "a known listing stays with its property")
     (testing "new listings with that number still find the first home"
       (is (= (:property-id a)
-             (:property-id (upsert! (assoc redfin :location nil :address {:line "1 Elsewhere Rd" :zip "80000"}))))))))
+             (:property-id (upsert! (assoc other :location nil :address {:line "1 Elsewhere Rd" :zip "80000"}))))))))
 
 (deftest photo-url-owned-by-another-home-is-left-alone
   (let [a (upsert! home)
@@ -121,7 +121,7 @@
     (is (= ["new"] (map :source_url (photos b))))))
 
 (deftest concurrent-upserts-of-one-home-make-one-property
-  (let [listings (cons home (for [i (range 5)] (assoc redfin :source-id (str "F" i) :photos [(photo (str "f" i) 0)])))
+  (let [listings (cons home (for [i (range 5)] (assoc other :source-id (str "F" i) :photos [(photo (str "f" i) 0)])))
         results (mapv deref (mapv #(future (upsert! %)) listings))]
     (is (= 1 (count (set (map :property-id results)))))
     (is (= 1 (count (filter :created? results))))
@@ -203,7 +203,7 @@
 (deftest an-off-market-home-comes-back-through-another-source
   (let [r (upsert! home)]
     (client/update! (tu/store) (k/property (:property-id r)) {:set {:status "off_market"}})
-    (upsert! redfin)
+    (upsert! other)
     (is (= "active" (:status (property r))))
     (is (= 500000 (:price (property r))) "realtor's fields still win")))
 

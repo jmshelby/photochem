@@ -22,10 +22,10 @@
 
 (deftest an-off-market-home-takes-the-status-of-any-source
   (let [existing {:status "off_market" :price 1 :sources [{:source "realtor"}]}
-        redfin {:source "redfin" :status "active" :price 2 :address {:line "1 A St"}}]
-    (is (= "active" (:status (merge/fields-to-set existing redfin))))
-    (is (not (contains? (merge/fields-to-set existing redfin) :price)) "other fields still follow precedence")
-    (is (not (contains? (merge/fields-to-set (assoc existing :status "active") redfin) :status)))))
+        other {:source "other" :status "active" :price 2 :address {:line "1 A St"}}]
+    (is (= "active" (:status (merge/fields-to-set existing other))))
+    (is (not (contains? (merge/fields-to-set existing other) :price)) "other fields still follow precedence")
+    (is (not (contains? (merge/fields-to-set (assoc existing :status "active") other) :status)))))
 
 ;; ---------------------------------------------------------------- photos of a re-crawled listing
 
@@ -75,11 +75,11 @@
                   [(ph 0 []) (ph 5 []) (ph 6 [])]))))
 
 (deftest other-sources-photos-count-toward-the-cap
-  (let [redfin (stored 8 {:source "redfin" :source_url "f8"})]
-    (is (= ["u0" "u1"] (:add (changes [redfin] [(ph 0 []) (ph 1 []) (ph 2 [])]))))
-    (is (= ["u0" "u1" "u2"] (:add (changes [(assoc redfin :removed_at "t")] [(ph 0 []) (ph 1 []) (ph 2 [])])))
+  (let [other (stored 8 {:source "other" :source_url "f8"})]
+    (is (= ["u0" "u1"] (:add (changes [other] [(ph 0 []) (ph 1 []) (ph 2 [])]))))
+    (is (= ["u0" "u1" "u2"] (:add (changes [(assoc other :removed_at "t")] [(ph 0 []) (ph 1 []) (ph 2 [])])))
         "unless they were removed")
-    (is (= [] (:remove (changes [redfin] []))) "and they're never removed by this source")))
+    (is (= [] (:remove (changes [other] []))) "and they're never removed by this source")))
 
 (deftest another-listing-of-the-same-source-keeps-its-photos
   (let [other (stored 8 {:source_id "R2" :source_url "u8"})]

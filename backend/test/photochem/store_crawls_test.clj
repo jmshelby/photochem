@@ -16,24 +16,24 @@
   (is (= {:inventory_started_at "a" :inventory_finished_at "b"}
          (crawls/state (tu/store) "denver-metro" "realtor"))
       "nil clears a field")
-  (is (nil? (crawls/state (tu/store) "denver-metro" "redfin"))))
+  (is (nil? (crawls/state (tu/store) "denver-metro" "other"))))
 
 (deftest units-are-remembered-by-path
   (crawls/put-unit! (tu/store) "r" "realtor" {:path "0" :box [0 0 1 1] :split true})
   (crawls/put-unit! (tu/store) "r" "realtor" {:path "02" :box [0 0.5 0.5 1] :done_at "x" :listings 10})
-  (crawls/put-unit! (tu/store) "r" "redfin" {:path "0" :box [0 0 1 1]})
+  (crawls/put-unit! (tu/store) "r" "other" {:path "0" :box [0 0 1 1]})
   (is (= {"0" {:path "0" :box [0 0 1 1] :split true}
           "02" {:path "02" :box [0 0.5 0.5 1] :done_at "x" :listings 10}}
          (crawls/units (tu/store) "r" "realtor")))
   (crawls/delete-units! (tu/store) "r" "realtor")
   (is (= {} (crawls/units (tu/store) "r" "realtor")))
-  (is (= 1 (count (crawls/units (tu/store) "r" "redfin")))))
+  (is (= 1 (count (crawls/units (tu/store) "r" "other")))))
 
 (deftest one-run-per-source-at-a-time
   (let [take! (fn [owner now] (crawls/acquire-lease! (tu/store) "realtor" owner (t now) (t "2026-01-01T00:16:00Z")))]
     (is (take! "a" "2026-01-01T00:00:00Z"))
     (is (not (take! "b" "2026-01-01T00:05:00Z")) "a holds it")
-    (is (crawls/acquire-lease! (tu/store) "redfin" "b" (t "2026-01-01T00:05:00Z") (t "2026-01-01T00:20:00Z"))
+    (is (crawls/acquire-lease! (tu/store) "other" "b" (t "2026-01-01T00:05:00Z") (t "2026-01-01T00:20:00Z"))
         "other sources are separate")
     (is (take! "a" "2026-01-01T00:06:00Z") "a can renew it")
     (is (crawls/acquire-lease! (tu/store) "realtor" "b" (t "2026-01-01T00:17:00Z") (t "2026-01-01T00:30:00Z"))

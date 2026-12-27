@@ -3,7 +3,6 @@
 
 (def constructors
   {"realtor" 'photochem.sources.realtor/create
-   "redfin"  'photochem.sources.redfin/create
    "fixture" 'photochem.sources.realtor/create})
 
 (defn create

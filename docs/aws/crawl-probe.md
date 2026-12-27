@@ -9,7 +9,7 @@ crawler can run in AWS. The home fallback stays documented in iteration 2 in cas
 ## How it was run
 
 A throwaway Python Lambda (`photochem-probe`, stdlib only, tagged `project=photochem`) sent the same requests
-and headers as `sources/realtor.clj` and `sources/redfin.clj`, for Parker, CO. It ran three times per region, 20
+and headers as the crawler, for Parker, CO. It ran three times per region, 20
 seconds apart, plus once from home as a baseline. The function, its log groups and its role were deleted
 afterwards. The script is [crawl-probe.py](crawl-probe.py). Run it with `python3 crawl-probe.py` to re-probe from any
 machine, or zip it as `probe.py` and deploy it as a Python Lambda (handler `probe.handler`, 90 s timeout) to re-check from AWS.
@@ -34,6 +34,9 @@ Requests made each time:
 | Redfin photo | 200, 157 KB | 200 | 200 |
 
 No response contained captcha, PerimeterX, Cloudflare or "access denied" markers.
+
+The Redfin rows only show that it answered. Its homes weren't checked against the box, and a later trial found that it
+ignores the box, so [Redfin was removed](../sources.md#redfin-removed), from the script too.
 
 ## Useful findings for iteration 2
 

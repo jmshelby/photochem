@@ -13,8 +13,8 @@ happens if Bedrock clearly falls short on accuracy, or the volume grows a lot.
 
 - Denver metro is about 10k for-sale listings. At up to 20 photos each, that's about 200k photos.
 - Realtor's own tags decide about two thirds of them for free (kitchen, living, dining, exteriors and so on). The
-  model is needed for bedrooms and bathrooms (primary vs secondary), basements (finished vs not), ambiguous tags, and
-  every Redfin photo (Redfin has no tags). That's about 70k photos for the backfill.
+  model is needed for bedrooms and bathrooms (primary vs secondary), basements (finished vs not) and ambiguous tags.
+  That's about 70k photos for the backfill.
 - Ongoing: about 2–3k new photos a day.
 
 ## Option A: Bedrock (Converse API with an image)

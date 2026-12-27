@@ -29,8 +29,6 @@
                            :backfilled_at "2026-12-18T11:10:00Z"})
     (is (= {:ok true :stage "local" :region "parker" :source "realtor" :due nil}
            (handler/crawl (sys) {:dry_run true} t0 900000)))
-    (is (= {:pass "inventory" :resume false} (:due (handler/crawl (sys) {:dry_run true :source "redfin"} t0 900000)))
-        "each source has its own state")
     (is (empty? (crawls/latest-runs (tu/store) 10)) "a dry run records no run")))
 
 (deftest rejects-input-it-doesnt-understand
