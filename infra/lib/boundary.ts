@@ -31,8 +31,15 @@ export function boundaryStatements(account: string, region: string): iam.PolicyS
   return [
     new iam.PolicyStatement({
       sid: "CreateTagged",
-      actions: ["apigateway:POST", "cloudfront:CreateDistribution"],
-      resources: [apis("/apis"), distributions],
+      actions: ["apigateway:POST"],
+      resources: [apis("/apis")],
+      conditions: ours("RequestTag"),
+    }),
+    // Has no resource to name: with anything but "*" it's always denied. The tag is what limits it
+    new iam.PolicyStatement({
+      sid: "CreateTaggedDistribution",
+      actions: ["cloudfront:CreateDistribution"],
+      resources: ["*"],
       conditions: ours("RequestTag"),
     }),
     new iam.PolicyStatement({

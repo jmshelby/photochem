@@ -93,6 +93,10 @@ describe("the boundary", () => {
       expect(s.Effect).toBe("Allow");
       if (s.Sid === "ReadsWithoutAResource") {
         expect(list(s.Action)).toEqual(["logs:DescribeLogGroups"]);
+      } else if (s.Sid === "CreateTaggedDistribution") {
+        // IAM knows no resource for it, so the tag is the only limit
+        expect(list(s.Action)).toEqual(["cloudfront:CreateDistribution"]);
+        expect(s.Condition).toEqual({ StringEquals: { "aws:RequestTag/project": "photochem" } });
       } else if (s.Sid === "CreateTagged" || s.Sid === "ManageTagged") {
         // no name in these ARNs: only the tag tells them from Rexoner's, and it has to be there
         const key = s.Sid === "CreateTagged" ? "aws:RequestTag/project" : "aws:ResourceTag/project";

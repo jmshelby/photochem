@@ -100,7 +100,9 @@ export function checks(account: string): Check[] {
       deny(apiWrites, api, context),
       deny(apiWrites, `arn:aws:apigateway:${REGION}::/tags/arn%3Aaws%3Aapigateway%3A${REGION}%3A%3A%2Fapis%2Fabc123`, context),
     ]),
-    deny(["cloudfront:CreateDistribution"], `arn:aws:cloudfront::${account}:distribution/*`),
+    // IAM only ever checks this one against "*"
+    deny(["cloudfront:CreateDistribution"], "*"),
+    deny(["cloudfront:CreateDistribution"], "*", tagged("RequestTag", "rexoner")),
     deny(["apigateway:POST"], `arn:aws:apigateway:${REGION}::/apis`),
     // it can't be tagged, so no deploy may touch any
     deny(
@@ -136,7 +138,7 @@ export function checks(account: string): Check[] {
     allow(
       role.cdkExec,
       ["cloudfront:CreateDistribution"],
-      `arn:aws:cloudfront::${account}:distribution/*`,
+      "*",
       tagged("RequestTag", "photochem"),
     ),
     allow(
