@@ -93,6 +93,11 @@ describe("the boundary", () => {
       expect(s.Effect).toBe("Allow");
       if (s.Sid === "ReadsWithoutAResource") {
         expect(list(s.Action)).toEqual(["logs:DescribeLogGroups"]);
+      } else if (s.Sid === "CreateTagged" || s.Sid === "ManageTagged") {
+        // no name in these ARNs: only the tag tells them from Rexoner's, and it has to be there
+        const key = s.Sid === "CreateTagged" ? "aws:RequestTag/project" : "aws:ResourceTag/project";
+        expect(s.Condition).toEqual({ StringEquals: { [key]: "photochem" } });
+        for (const r of list(s.Resource)) expect(r).toMatch(/^arn:aws:(cloudfront|apigateway):/);
       } else {
         for (const r of list(s.Resource)) expect(r).toMatch(/hotochem|phchem/);
       }
@@ -206,6 +211,44 @@ describe("stages", () => {
       .flatMap((p) => p["Properties"].PolicyDocument.Statement as Statement[])
       .filter((s) => list(s.Action).some((a) => a.startsWith("dynamodb:")));
   };
+
+  it("serve everything from one CloudFront address", () => {
+    const [distribution] = Object.values(preview.findResources("AWS::CloudFront::Distribution"));
+    const { DistributionConfig: config, Tags } = distribution!["Properties"];
+    expect(config.CacheBehaviors.map((b: any) => b.PathPattern)).toEqual(["/api/*", "/img/*"]);
+    expect(config.DefaultRootObject).toBe("index.html");
+    // CloudFront's managed CachingDisabled policy
+    expect(config.CacheBehaviors[0].CachePolicyId).toBe("4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+    expect(Tags).toBeUndefined(); // added by the app (bin/), which these stacks aren't in
+    for (const name of ["Url", "DistributionId", "WebBucket"]) preview.hasOutput(name, {});
+  });
+
+  it("keep the UI's bucket private and named for the deploy role", () => {
+    preview.hasResource("AWS::S3::Bucket", {
+      DeletionPolicy: "Delete",
+      Properties: {
+        BucketName: `photochem-pr-7-web-${account}`,
+        PublicAccessBlockConfiguration: { BlockPublicAcls: true, RestrictPublicBuckets: true },
+      },
+    });
+    // only CDK's upload Lambda would need more than the boundary allows
+    preview.resourceCountIs("AWS::Lambda::LayerVersion", 0);
+    // one per account, in PhotochemShared, because it can't be tagged
+    preview.resourceCountIs("AWS::CloudFront::OriginAccessControl", 0);
+  });
+
+  it("throttle the API, and let it neither delete nor scan", () => {
+    preview.hasResourceProperties("AWS::ApiGatewayV2::Stage", {
+      DefaultRouteSettings: { ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100 },
+    });
+    const actions = tableActions("api").flatMap((s) => list(s.Action));
+    expect(actions.sort()).toEqual([
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:Query",
+      "dynamodb:UpdateItem",
+    ]);
+  });
 
   it("let health only read single items", () => {
     expect(tableActions("health").flatMap((s) => list(s.Action))).toEqual(["dynamodb:GetItem"]);

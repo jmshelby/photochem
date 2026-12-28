@@ -1,8 +1,10 @@
 name: Deploy a stage
-description: Builds the backend, deploys Photochem-<stage> and checks that it's healthy
+description: Builds the backend and the UI, deploys Photochem-<stage> and checks that it's healthy
 inputs:
   stage: {description: prod or pr-<n>, required: true}
   role: {description: ARN of the AWS role to deploy with, required: true}
+outputs:
+  url: {description: Where the stage's app is, value: "${{ steps.stage.outputs.url }}"}
 runs:
   using: composite
   steps:
@@ -18,10 +20,14 @@ runs:
           ~/.m2/repository
           ~/.gitlibs
           backend/.cpcache
-        key: clj-build-${{ hashFiles('backend/deps.edn') }}
+          ui/node_modules
+        key: build-${{ hashFiles('backend/deps.edn', 'ui/package.json', 'ui/shadow-cljs.edn') }}
     - run: clojure -T:build uber
       shell: bash
       working-directory: backend
+    - run: npm install && npm run release
+      shell: bash
+      working-directory: ui
     - run: npm ci
       shell: bash
       working-directory: infra
@@ -33,7 +39,24 @@ runs:
       shell: bash
       working-directory: infra
       env: {STAGE: "${{ inputs.stage }}"}
-      run: npx cdk deploy "Photochem-$STAGE" -c "stage=$STAGE" --require-approval never
+      run: npx cdk deploy "Photochem-$STAGE" -c "stage=$STAGE" --require-approval never --outputs-file outputs.json
+    - name: Read the stage's outputs
+      id: stage
+      shell: bash
+      working-directory: infra
+      env: {STAGE: "${{ inputs.stage }}"}
+      run: |
+        jq -re --arg stack "Photochem-$STAGE" \
+          '.[$stack] | "url=\(.Url)", "distribution=\(.DistributionId)", "bucket=\(.WebBucket)"' outputs.json >> "$GITHUB_OUTPUT"
+    # File names aren't hashed: browsers ask again on every load, and CloudFront keeps its copy until
+    # the next deploy
+    - name: Upload the UI
+      shell: bash
+      env: {BUCKET: "${{ steps.stage.outputs.bucket }}", DISTRIBUTION: "${{ steps.stage.outputs.distribution }}"}
+      run: |
+        aws s3 sync ui/public "s3://$BUCKET" --delete --only-show-errors --cache-control "public, max-age=0, s-maxage=31536000"
+        id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths '/*' --query Invalidation.Id --output text)
+        aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$id"
     # reads the table through the Lambda's own role, which the emulator can't check
     - name: Smoke check
       shell: bash
@@ -42,3 +65,11 @@ runs:
         aws lambda invoke --function-name "photochem-$STAGE-health" --qualifier live health.json
         cat health.json; echo
         jq -e --arg stage "$STAGE" '.ok == true and .stage == $stage' health.json
+    - name: Check the app through CloudFront
+      shell: bash
+      env: {URL: "${{ steps.stage.outputs.url }}"}
+      run: |
+        get() { curl -fsS --retry 10 --retry-all-errors --retry-delay 6 "$URL$1"; }
+        get / | grep -q 'id="app"'
+        get /assets/js/main.js > /dev/null
+        get /api/areas | jq -e '.areas | length > 0'

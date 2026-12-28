@@ -14,7 +14,8 @@ building only if that is too slow or Realtor starts refusing.
 - Before the rollup, a scan of prod (2026-12-27) counted 7,771 of 9,999 active homes with at least 3 comparable categories, and
   108,310 photos usable in comparisons.
 
-Measured on prod: …
+Measured on prod (2026-12-28): the rollup went through 12,056 homes and updated 11,387 of them. 7,771 of 9,999 active homes have at
+least 3 comparable categories, exactly what the scan had counted. A second rollup changed nothing.
 
 ## Goal
 

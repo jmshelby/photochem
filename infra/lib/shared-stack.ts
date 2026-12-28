@@ -7,10 +7,19 @@ import {
   Validations,
 } from "aws-cdk-lib";
 import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import { boundaryStatements } from "./boundary.js";
-import { BOUNDARY_NAME, GITHUB_OIDC_HOST, GITHUB_OIDC_SUBJECTS, QUALIFIER } from "./config.js";
+import {
+  BOUNDARY_NAME,
+  GITHUB_OIDC_HOST,
+  GITHUB_OIDC_SUBJECTS,
+  QUALIFIER,
+  SHARED_PARAMS,
+  webBucketName,
+} from "./config.js";
 
 export interface SharedStackProps extends StackProps {
   readonly env: { account: string; region: string };
@@ -87,10 +96,39 @@ export class SharedStack extends Stack {
       }),
     );
 
+    const webBuckets = `arn:aws:s3:::${webBucketName("*", account)}`;
+    deploy.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "UploadUi",
+        actions: ["s3:DeleteObject", "s3:ListBucket", "s3:PutObject"],
+        resources: [webBuckets, `${webBuckets}/*`],
+      }),
+    );
+    deploy.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "RefreshUi",
+        actions: ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+        resources: [`arn:aws:cloudfront::${account}:distribution/*`],
+        conditions: { StringEquals: { "aws:ResourceTag/project": "photochem" } },
+      }),
+    );
+
+    // How distributions sign their requests to the web buckets. It can't be tagged, so a stage
+    // allowed to manage its own could change Rexoner's too. All stages share this one.
+    const accessControl = new cloudfront.S3OriginAccessControl(this, "WebAccessControl", {
+      originAccessControlName: "photochem-web",
+      description: "photochem's distributions reading their web buckets",
+    });
+    new ssm.StringParameter(this, "WebAccessControlId", {
+      parameterName: SHARED_PARAMS.originAccessControlId,
+      stringValue: accessControl.originAccessControlId,
+    });
+
     for (const construct of [boundary, admin, deploy]) {
       Validations.of(construct).acknowledge({
         id: "AwsSolutions-IAM5",
-        reason: "The wildcards come after a photochem name, which is the isolation this stack is for",
+        reason:
+          "The wildcards come after a photochem name or need the project=photochem tag, which is the isolation this stack is for",
       });
     }
 
