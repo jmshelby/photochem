@@ -31,7 +31,7 @@
         p (property r)]
     (is (:created? r))
     (is (= 2 (count (:new-photo-ids r))))
-    (is (= {:status "active" :price 500000 :baths 2.5 :mls_key "DVCO:777" :run_tag "t1" :comparable_categories []}
+    (is (= {:status "active" :price 500000 :baths 2.5 :mls_key "DVCO:777" :run_tag "t1" :comparable_categories ["kitchen"]}
            (select-keys p [:status :price :baths :mls_key :run_tag :comparable_categories])))
     (is (= [{:source "realtor" :source_id "R1" :url "https://r/1"}] (:sources p)))
     (is (= [["r1" "pending_download" ["kitchen"]] ["r2" "pending_download" ["bedroom"]]]
@@ -132,11 +132,30 @@
   (let [r (upsert! (assoc home :photos [(photo "r1" 0) (photo "r1" 1) (photo "r2" 2)]))]
     (is (= ["r1" "r2"] (map :source_url (photos r))))))
 
-(deftest recrawl-keeps-the-classifiers-rollup
-  (let [r (upsert! home)]
-    (client/update! (tu/store) (k/property (:property-id r)) {:set {:comparable_categories ["kitchen"]}})
-    (upsert! (assoc home :price 1))
-    (is (= ["kitchen"] (:comparable_categories (property r))))))
+(deftest comparable-categories-follow-the-photos
+  (let [rooms (fn [r] (:comparable_categories (property r)))
+        r (upsert! (assoc home :photos [(photo "r1" 0 "living_room") (photo "r2" 1 "kitchen") (photo "r3" 2 "kitchen")
+                                        (photo "r4" 3 "bedroom") (photo "r5" 4 "front")]))]
+    (is (= ["kitchen" "living_room"] (rooms r)) "each once, in order, and only what the tags decide")
+    (upsert! (assoc home :photos [(photo "r1" 0 "living_room")]))
+    (is (= ["living_room"] (rooms r)) "a dropped photo's room goes")
+    (upsert! (assoc home :photos [(photo "r1" 0 "home_office") (photo "r2" 1 "kitchen")]))
+    (is (= ["kitchen" "office"] (rooms r)) "a photo tagged anew counts as its new room, a returning one counts again")
+    (upsert! (assoc other :photos [(photo "f1" 0 "dining_room")]))
+    (is (= ["dining_room" "kitchen" "office"] (rooms r)) "another listing's photos count too")
+    (is (= (rooms r) (:comparable_categories (first (store/find-pool (tu/store) {:center (:location home) :radius_km 1.0} 3))))
+        "and the pool finds the home")))
+
+(deftest refreshing-comparable-categories-only-writes-what-changed
+  (let [r (upsert! home)
+        id (:property-id r)]
+    (is (= :same (store/refresh-comparable! (tu/store) id)))
+    (client/update! (tu/store) (k/property id) {:set {:comparable_categories []}})
+    (let [before (property r)]
+      (is (= :updated (store/refresh-comparable! (tu/store) id)))
+      (is (= (assoc before :comparable_categories ["kitchen"]) (property r)) "nothing else changes"))
+    (is (= :gone (store/refresh-comparable! (tu/store) "nope")))
+    (is (nil? (store/property-by-id (tu/store) "nope")) "no home is created")))
 
 (deftest the-most-photos-allowed-fit-in-one-transaction
   (let [many (assoc home :photos (mapv #(photo (str "p" %) %) (range 60)))

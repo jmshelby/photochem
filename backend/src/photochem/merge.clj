@@ -118,3 +118,15 @@
      :restore (vec (for [p chosen :let [known (own-by-url (:url p))] :when known] [known (photo-fields p)]))
      :remove (vec (for [p own :when (and (nil? (:removed_at p)) (not (listed (:source_url p))))] p))
      :add (vec (remove (comp own-by-url :url) chosen))}))
+
+(defn photos-after
+  "The home's photos once photo-changes are made: existing ones (dropped ones left out) with their
+   changes, then the new ones as {:source_labels}."
+  [existing {:keys [update restore remove add]}]
+  (let [fields (into {} (map (fn [[known fields]] [(:id known) fields])) (concat update restore))
+        restored (set (map (comp :id first) restore))
+        dropped (set (map :id remove))]
+    (concat (for [{:keys [id removed_at] :as p} existing
+                  :when (and (not (dropped id)) (or (nil? removed_at) (restored id)))]
+              (merge (dissoc p :removed_at) (fields id)))
+            (map photo-fields add))))

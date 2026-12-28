@@ -2,6 +2,7 @@
   "Everything photochem keeps in DynamoDB, by what callers want to do with it.
    Key layouts are in photochem.store.keys."
   (:require [clojure.tools.logging :as log]
+            [photochem.classify.taxonomy :as tax]
             [photochem.merge :as merge]
             [photochem.store.client :as client]
             [photochem.store.codec :as codec]
@@ -60,6 +61,28 @@
          (pmap #(client/query store (k/pool-pk %) {:index "GSI1" :between prices}))
          (into [] (comp cat (filter #(in-pool? filters min-categories %)))))))
 
+;; ------------------------------------------------------------------ comparable rooms
+
+(defn- rollup
+  "The rooms a home can be compared in, going by its photos' tags."
+  [photos]
+  (vec (sort (set (keep (comp tax/comparable-category :source_labels) photos)))))
+
+(defn refresh-comparable!
+  "Recomputes comparable_categories of a stored home. Returns :updated, :same, or :gone when
+   there's no such home."
+  [store id]
+  (let [{:keys [rev comparable_categories] :as p} (property-by-id store id)
+        rooms (when p (rollup (property-photos store id)))]
+    (cond
+      (nil? p) :gone
+      (= rooms comparable_categories) :same
+      :else (try (client/update! store (k/property id) {:set {:comparable_categories rooms} :if [:= :rev rev]})
+                 :updated
+                 (catch clojure.lang.ExceptionInfo e
+                   ;; a crawl stored the home meanwhile, and that recomputes it too
+                   (if (client/conflict? e) :same (throw e)))))))
+
 ;; ------------------------------------------------------------------ upserting listings
 
 (def max-photos-per-listing
@@ -103,9 +126,10 @@
 (defn- photo-writes
   "Transaction writes for a listing's photos (see merge/photo-changes): new ones are created,
    known ones updated only when something changed, dropped ones marked removed_at and taken off
-   the work queue. Returns {:writes [..] :new-ids [..] :removed-ids [..]}."
+   the work queue. Returns {:writes [..] :new-ids [..] :removed-ids [..]
+   :comparable [..]}, the last being the home's comparable categories afterwards."
   [store property-id {:keys [source source-id] :as listing} {:keys [existing max-photos now run-tag]}]
-  (let [{:keys [update restore remove add]}
+  (let [{:keys [update restore remove add] :as changes}
         (merge/photo-changes existing listing {:max-photos max-photos
                                                :guarded (guarded-urls store property-id listing existing)})
         key-of #(k/photo property-id (:id %))]
@@ -128,7 +152,8 @@
                            {:put (assoc (k/url-guard url) :owner property-id :photo_id id) :if [:not-exists :PK]}]))
                       add))
      :new-ids (mapv #(u/short-id "photo" (:url %)) add)
-     :removed-ids (mapv :id remove)}))
+     :removed-ids (mapv :id remove)
+     :comparable (rollup (merge/photos-after existing changes))}))
 
 (defn- try-upsert! [store {:keys [source source-id url] :as listing} {:keys [run-tag max-photos now]}]
   (let [known (client/get-item store (k/source-listing source source-id))
@@ -140,21 +165,21 @@
         _ (doseq [g guards :when (and (:owner g) (not= pid (:owner g)))]
             (log/warn "Key already belongs to another property, left alone" {:key (:PK g) :owner (:owner g) :property pid}))
         sources (into [] (distinct) (conj (vec (:sources existing)) (u/remove-nils {:source source :source_id source-id :url url})))
+        photos (photo-writes store pid listing {:existing (when existing (property-photos store pid {:with-removed? true}))
+                                                :max-photos max-photos :now now :run-tag run-tag})
         property (u/remove-nils
-                  (merge {:id pid :first_seen now :comparable_categories [] :run_tag run-tag}
+                  (merge {:id pid :first_seen now :run_tag run-tag}
                          existing
                          (merge/fields-to-set existing listing)
-                         {:sources sources :last_seen now :updated_at now
+                         {:comparable_categories (:comparable photos)
+                          :sources sources :last_seen now :updated_at now
                           :guards (into (vec (:guards existing)) (map :PK) free)
-                          :rev (inc (:rev existing 0))}))
-        photos (photo-writes store pid listing {:existing (when existing (property-photos store pid {:with-removed? true}))
-                                                :max-photos max-photos :now now :run-tag run-tag})]
+                          :rev (inc (:rev existing 0))}))]
     (client/transact!
      store
      (concat
       [(if existing
-         ;; comparable_categories belongs to the classifier, which may be writing it right now
-         {:update (k/property pid) :set (merge (dissoc property :id :comparable_categories) (k/property-index property))
+         {:update (k/property pid) :set (merge (dissoc property :id) (k/property-index property))
           :if [:= :rev (:rev existing)]}
          {:put (merge property (k/property pid) (k/property-index property)) :if [:not-exists :PK]})
        {:put (merge (k/source-listing source source-id)
@@ -208,15 +233,17 @@
   "Statuses of homes that are on the market."
   ["active" "pending" "contingent"])
 
-(defn stale-properties
-  "Homes for sale inside the circle that nobody has seen since cutoff (a timestamp string).
-   Returns only the fields the pool index carries."
-  [store center radius-m cutoff]
+(defn homes-for-sale
+  "Homes for sale inside the circle, with only the fields the pool index carries."
+  [store center radius-m]
   (->> (geo/cells-covering center radius-m k/pool-precision)
        (pmap (fn [cell] (into [] (mapcat #(client/query store (k/pool-pk cell) {:index "GSI1" :prefix (str % "#")})) for-sale)))
-       (into [] (comp cat
-                      (filter #(neg? (compare (:last_seen %) cutoff)))
-                      (filter #(<= (geo/distance-m center (get-in % [:location :coordinates])) radius-m))))))
+       (into [] (comp cat (filter #(<= (geo/distance-m center (get-in % [:location :coordinates])) radius-m))))))
+
+(defn stale-properties
+  "The homes-for-sale nobody has seen since cutoff (a timestamp string)."
+  [store center radius-m cutoff]
+  (filterv #(neg? (compare (:last_seen %) cutoff)) (homes-for-sale store center radius-m)))
 
 (defn mark-off-market!
   "Takes a home off the market, unless it was seen after cutoff, is already off it, or (:when

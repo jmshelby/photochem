@@ -85,6 +85,14 @@
   (when-let [m (some realtor-tags source-labels)]
     (assoc m :exterior? (boolean (some exterior-tags source-labels)))))
 
+(defn comparable-category
+  "The category a photo can be compared in going by its source's tags alone, or nil. Rooms whose
+   tag doesn't decide (bedrooms, bathrooms) need the model first."
+  [source-labels]
+  (let [{:keys [category decides? exterior?]} (tag-category source-labels)]
+    (when (and decides? (not exterior?) (contains? comparable category))
+      category)))
+
 (defn interior-tagged? [source-labels]
   (let [{:keys [category exterior?]} (tag-category source-labels)]
     (and category (not exterior?) (not (never-compare category)))))

@@ -1,4 +1,20 @@
-# Iteration 3: Photo download and tag classification
+# Iteration 3: Comparable rooms, then photo download
+
+This iteration is split. 3a goes first because [iteration 4](iteration-4-api-ui.md) needs it. 3b, everything from
+[Goal](#goal) on, waits: iteration 4 has CloudFront cache photos that are fetched from Realtor on first view, and 3b is worth
+building only if that is too slow or Realtor starts refusing.
+
+## 3a: Comparable rooms from tags
+
+- `taxonomy/comparable-category` says which room a photo can be compared in going by its tags alone. Bedrooms and bathrooms need
+  the model ([iteration 5](iteration-5-classification.md)) and never count here.
+- The crawler stores a home's `comparable_categories` in the same transaction as its photos, so the two always agree.
+- For a home that didn't change, the crawler only updates `last_seen`. So homes stored before this need one pass of
+  `{"rollup": true}` to the crawl Lambda. It crawls nothing and is safe to repeat. It's also what to run after changing the taxonomy.
+- Before the rollup, a scan of prod (2026-12-27) counted 7,771 of 9,999 active homes with at least 3 comparable categories, and
+  108,310 photos usable in comparisons.
+
+Measured on prod: …
 
 ## Goal
 
@@ -14,7 +30,7 @@ and workers drain the queue.
 
 - A photo the listing dropped has `removed_at` (and is out of GSI3), whatever its status. A worker must not put it back on the
   queue: check `removed_at` before writing a status, and don't download or classify it. `property-photos` already hides it.
-- When photos are removed, `comparable_categories` can be too high. Recompute the rollup from the photos that aren't removed.
+- `comparable_categories` is recomputed from the photos that aren't removed whenever the crawler stores a home (3a).
 - Photos record the listing that stored them (`source`, `source_id`).
 - `admin purge --run-tag` moved here from iteration 2, because purging a home has to delete its S3 objects too.
 
@@ -41,7 +57,7 @@ and workers drain the queue.
   `taxonomy/realtor-tags` and its `:decides?` flag) runs right after the download.
   - The photo becomes `classified` (the tag decided) or `needs_model`. `needs_model` covers bedroom and bathroom
     subtypes and ambiguous tags.
-  - The property's `comparable_categories` rollup updates (the derived-field logic in `classify/pipeline.clj`).
+  - The property's `comparable_categories` already follows its tags (3a). A photo dropped as a duplicate has to leave it.
 - **Politeness and failures.**
   - A per-host rate limit for the photo CDN (`rdcpix.com`): configurable, starting at 2 rps.
   - Retries with backoff. A 404 or 410 marks the photo `gone`, and repeated failures go to a DLQ.

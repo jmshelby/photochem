@@ -1,16 +1,33 @@
-# Iteration 4: API, UI and custom domain
+# Iteration 4: API and UI on CloudFront
 
 ## Goal
 
-Anyone with the link can use photochem end to end on their phone, at a custom domain:
+Anyone with the link can use photochem end to end on their phone:
 - pick an area and filters;
 - see a pool preview;
 - run a discovery session of blind room comparisons;
 - see their top matches, with exteriors and details revealed.
 
-Comparisons are limited to the tag-decided categories from [iteration 3](iteration-3-photo-download.md): kitchen,
+Comparisons are limited to the tag-decided categories from [iteration 3a](iteration-3-photo-download.md#3a-comparable-rooms-from-tags): kitchen,
 living room, dining room, laundry, closet and office. Bedrooms and bathrooms arrive with
 [iteration 5](iteration-5-classification.md), with no UI change.
+
+## Design
+
+One CloudFront distribution per stage, like Rexoner's `infra/lib/constructs/web.ts`:
+
+| Path | Origin | Cached |
+|---|---|---|
+| `/*` | The UI, in a private S3 bucket | Until the next deploy |
+| `/api/*` | HTTP API, then the API Lambda | No |
+| `/img/*` | The same Lambda, which fetches the photo from Realtor | Yes |
+
+- **Photos.** `/img/<token>/<side>` during comparisons and `/img/photo/<id>` on results. Only the Lambda knows the source URL.
+  Moving to S3 (iteration 3b) changes only what is behind `/img/*`.
+- **Address.** CloudFront's own, one per stage. No custom domain yet.
+- **Permissions.** CloudFront and API Gateway ARNs carry no name, so the boundary limits them by the `project=photochem` tag. Rexoner's
+  resources don't carry a `project` tag, so an untagged resource has to count as not ours.
+- **No origin-verify secret.** Everything the API serves is public anyway, and the throttle also covers direct calls.
 
 ## Required behaviours
 
@@ -27,29 +44,24 @@ living room, dining room, laundry, closet and office. Bedrooms and bathrooms arr
   images on AWS has to keep that guarantee, for example with opaque per-comparison URLs or signed CloudFront URLs,
   never property ids.
 - **Visitors.** The anonymous signed visitor cookie and its localStorage fallback (`api/visitor.clj`) keep working
-  across refreshes. The HMAC secret moves to SSM Parameter Store or Secrets Manager and is never in the repo.
+  across refreshes. Each stage generates its own HMAC secret and keeps it in its table. It is never in the repo.
 - **Endpoints that aren't for the public.** `/api/properties`, `/api/properties/:id`, `/api/stats` and `/internal/*`
-  expose listing identity or internals. On a public deployment they have to be closed or admin-only. **TBD:** admin
-  CLI only (reading DynamoDB with the `photochem` role), or protected endpoints (a secret header or IAM auth).
+  expose listing identity or internals, so they aren't ported. Admin data is read from DynamoDB with the `photochem` role.
 - **Performance.** A comparison step (answer, next pair, both images) should feel instant on a phone. Suggested target:
   p95 under 300 ms for warm API calls, with images from a CDN edge. Cold starts must not break the flow (SnapStart or
   equivalent, measured).
-- **Static UI.** The built assets (shadow-cljs release, Leaflet) come from a CDN, with long caching on hashed files and
-  no caching on `index.html`.
-- **Custom domain.** **TBD which domain.** Most likely a subdomain of a domain Jake already owns.
-  - HTTPS.
-  - DNS for the app's subdomain is managed in this project's CDK.
-  - The parent domain's DNS stays where it is, with only a delegation, the same pattern as Rexoner.
-  - Preview stages get their own hostnames under it.
+- **Static UI.** The built assets (shadow-cljs release, Leaflet) come from CloudFront. Their names aren't hashed, so browsers
+  revalidate them and every deploy invalidates the edge cache.
+- **Not indexed.** Search engines are asked to stay away (`noindex`).
 - **Abuse basics.** Request throttling on the API, so a script can't run up costs. Full hardening is iteration 6.
 
 ## Out of scope
 
-Model classification, accounts and logins, an admin UI.
+Model classification, a custom domain, accounts and logins, an admin UI.
 
 ## Goal posts
 
-1. On a real phone, over the custom domain: create a session in an area with at least `min-pool` comparable homes,
+1. On a phone-sized screen, over the stage's link: create a session in an area with at least `min-pool` comparable homes,
    do at least 20 comparisons, finish, and see ranked results with exteriors and details.
 2. Refresh mid-session, and open it in another tab: the place is kept. Clearing cookies but keeping localStorage
    re-adopts the visitor.
@@ -57,23 +69,11 @@ Model classification, accounts and logins, an admin UI.
    URL before the results.
 4. `/api/properties` and `/api/stats` aren't publicly reachable.
 5. p95 latency for `next` and `answer` is recorded and meets the target. A cold start is measured and recorded.
-6. A preview stage gets its own working hostname, and closing the PR removes it.
+6. A preview stage gets its own working link, posted on the PR, and closing the PR removes everything behind it.
 7. The ported API test suite (`test/photochem/api_test.clj`) passes against the local emulator.
-
-## Suggested approach (non-binding)
-
-- An API Lambda (one function with a small API Gateway v2 event → Ring request adapter, keeping the Pedestal
-  interceptors and routes) behind CloudFront.
-- The UI in S3 behind the same distribution, with `/api/*` and image paths routed to the API origin and an
-  origin-verify header (Rexoner's `infra/lib/constructs/web.ts` pattern).
-- A Route 53 delegated zone and ACM certificate in `PhotochemShared`.
-
-## Open questions (settle at the start of this iteration)
-
-- Which domain.
-- How admin data (properties, stats, crawl status) is reached.
 
 ## Measured (fill in when done)
 
 - p95 `next` / `answer`: …
 - Cold start: …
+- First view of a photo, and a cached one: …

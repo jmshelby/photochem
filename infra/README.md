@@ -29,6 +29,9 @@ aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --q
 # one wake-up, up to 15 minutes: run it again until the region is backfilled
 aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --qualifier live \
   --cli-binary-format raw-in-base64-out --cli-read-timeout 0 --payload '{"source": "realtor"}' /dev/stdout
+# recompute which rooms the stored homes can be compared in, after a change to the taxonomy; crawls nothing
+aws lambda invoke --profile photochem --function-name photochem-pr-<n>-crawl --qualifier live \
+  --cli-binary-format raw-in-base64-out --cli-read-timeout 0 --payload '{"rollup": true}' /dev/stdout
 # how far it got
 (cd ../backend && eval "$(aws configure export-credentials --profile photochem --format env)" && \
   PHOTOCHEM_STAGE=pr-<n> clojure -M:crawl status)

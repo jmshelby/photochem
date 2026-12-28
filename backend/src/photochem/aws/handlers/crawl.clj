@@ -4,7 +4,11 @@
      {\"source\": a source of config :crawl :sources, default realtor
       \"region\": an area or group of areas.edn    default config :crawl :region
       \"pass\":   \"inventory\" | \"changes\"        instead of whatever is due
-      \"dry_run\": true}                            say what's due, crawl nothing
+      \"dry_run\": true                             say what's due, crawl nothing
+      \"rollup\": true}                             crawl nothing, but recompute which rooms the
+                                                  region's stored homes can be compared in. Needed
+                                                  once after the rules change: a crawl only does it
+                                                  for homes that changed
    It returns the run record. A failed run is also thrown, so Lambda counts it as an error."
   (:require [clojure.string :as str]
             [clojure.tools.logging :as log]
@@ -15,6 +19,7 @@
             ;; every source: compiled ahead of time with the handler; the registry only resolves them
             [photochem.sources.realtor]
             [photochem.sources.registry :as registry]
+            [photochem.store :as store]
             [photochem.store.crawls :as crawls]
             [photochem.system :as system]
             [photochem.util :as u])
@@ -48,16 +53,35 @@
     {:src src :pass pass
      :region (or (region/region region-id) (throw (ex-info (str "Unknown region " region-id) {})))}))
 
+(defn- rollup
+  "Safe to repeat. :left counts the homes there was no time for."
+  [{:keys [store config]} {:keys [id center radius-km]} ^Instant deadline]
+  (let [homes (store/homes-for-sale store center (* 1000 radius-km))
+        results (->> homes
+                     (partition-all 200)
+                     (mapcat (fn [batch]
+                               (if (.isBefore ^Instant (u/now) deadline)
+                                 (doall (pmap #(store/refresh-comparable! store (:id %)) batch))
+                                 (repeat (count batch) :left))))
+                     frequencies)]
+    {:ok true :stage (:stage config) :region id
+     :homes (count homes) :updated (:updated results 0) :left (:left results 0)}))
+
 (defn crawl
   "Handles one input (parsed JSON, keyword keys) at `now`, with remaining-ms of the Lambda left."
   [{:keys [store config] :as sys} input ^Instant now remaining-ms]
   (let [{:keys [src region pass]} (options sys input)
         settings (:crawl config)]
-    (if (:dry_run input)
+    (cond
+      (:rollup input)
+      (rollup sys region (deadline now remaining-ms))
+
+      (:dry_run input)
       (let [due (plan/due (crawls/state store (:id region) src) now (runner/due-opts settings src))]
         {:ok true :stage (:stage config) :region (:id region) :source src
          :due (when due {:pass (name (:pass due)) :resume (boolean (:resume? due))})})
       ;; a client per call, so no connection or rate limit is kept in the snapshot or between runs
+      :else
       (let [h (http/create settings)]
         (try
           (let [result (runner/run! {:store store :region region :settings settings :http h :pass pass

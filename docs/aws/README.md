@@ -18,8 +18,9 @@ later iteration builds on them.
 | 0 | [Archive the local stack](iteration-0-archive-local.md) | Old Mongo/RabbitMQ/Compose code lives in `archive/local-2026/` as reference; the repo is split into `backend/` and `ui/` | Done |
 | 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | Done |
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | In progress |
-| 3 | [Photo download + tag classification](iteration-3-photo-download.md) | Every photo is in S3 once, and Realtor's own room tags make homes comparable | Not started |
-| 4 | [API + UI + custom domain](iteration-4-api-ui.md) | The whole app works on a phone at a custom domain, comparing tag-decided rooms | Not started |
+| 3a | [Comparable rooms from tags](iteration-3-photo-download.md#3a-comparable-rooms-from-tags) | Realtor's own room tags make homes comparable, without downloading photos | In progress |
+| 4 | [API + UI on CloudFront](iteration-4-api-ui.md) | The whole app works on a phone from a link, comparing tag-decided rooms | Not started |
+| 3b | [Photo download](iteration-3-photo-download.md) | Every photo is in S3 once | Later, if photos from Realtor turn out too slow or fragile |
 | 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms and basements get classified by a vision model at a capped cost | Not started |
 | 6 | [Operations and hardening](iteration-6-operations.md) | Alarms, a dashboard, backups tested, a known cost per day | Not started |
 
@@ -36,11 +37,13 @@ Background research:
   stack is archived in iteration 0, the same way `archive/go-2015` was.
 - **No data migration.** The cloud starts empty and the crawler fills it.
 - **Region.** The crawl covers the Denver metro region (defined by its geometry, not a list of towns), keeping up to 20
-  photos per listing and downloading all of them.
+  photos per listing.
 - **Removals stay simple.** A listing not seen for N days (default 3) goes off market.
 - **Classifier.** Model classification comes last. Bedrock goes first (5a). A GPU on Lambda Managed Instances (5b) is
   built only if the eval or the volume says it's worth it.
-- **Domain.** The custom domain arrives with the API and UI in iteration 4. Which domain is still TBD.
+- **App first.** photochem is a prototype, so what matters next is a link people can open. Photos are fetched from Realtor when
+  they're first viewed and cached by CloudFront, instead of downloading all of them before the app exists.
+- **Domain.** Stages start on CloudFront's own `*.cloudfront.net` addresses. A custom domain comes later; which one is still TBD.
 
 ## Account and isolation
 
@@ -75,8 +78,8 @@ photochem is a prototype, so it shares Rexoner's AWS account (`627931492600`, `u
 - **Code paths in these docs.** A path like `merge.clj` or `api/routes.clj` is under `backend/src/photochem/`. If it isn't
   there, or a function is missing from it, it hasn't been ported yet: look in `archive/local-2026/src/photochem/`.
 - **Porting.** Copy files out of the archive and change the copy. Never edit or move the archive.
-- **Local first.** Every iteration builds its part to run on a laptop before it touches AWS, then deploys it. `compose.yml`
-  runs [AWS Emulator](iteration-1-foundation.md#local-aws) for DynamoDB, SQS, S3 and the rest.
+- **On AWS, not a laptop.** The app is tried out on a PR's preview stage, not on a laptop. `compose.yml` and
+  [AWS Emulator](iteration-1-foundation.md#local-aws) remain for the automated tests and for debugging.
 - **Testing.** `clojure -M:test` runs the unit and integration tests, on a laptop and in CI. Integration tests use the
   emulator and never AWS. They start the containers they need with Testcontainers; add new ones to `photochem.containers` in
   `backend/test/`. Unit tests (`clojure -M:test unit`) don't need Docker. Deployed stages only get a smoke check.
