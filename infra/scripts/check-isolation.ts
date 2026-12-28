@@ -5,7 +5,7 @@
  */
 import { pathToFileURL } from "node:url";
 import { type ContextEntry, IAMClient, SimulatePrincipalPolicyCommand } from "@aws-sdk/client-iam";
-import { BOUNDARY_NAME, QUALIFIER, REGION } from "../lib/config.js";
+import { BOUNDARY_NAME, QUALIFIER, REGION, webBucketName } from "../lib/config.js";
 
 export interface Check {
   roles: string[];
@@ -55,6 +55,19 @@ export function checks(account: string): Check[] {
     resource,
     ...(context && { context }),
   });
+  const tagged = (key: string, project: string): ContextEntry[] => [
+    { ContextKeyName: `aws:${key}/project`, ContextKeyType: "string", ContextKeyValues: [project] },
+  ];
+  // CloudFront and API Gateway ARNs carry no name, so what tells ours apart is the tag
+  const distribution = `arn:aws:cloudfront::${account}:distribution/E123`;
+  const api = `arn:aws:apigateway:${REGION}::/apis/abc123`;
+  const distributionWrites = [
+    "cloudfront:UpdateDistribution",
+    "cloudfront:DeleteDistribution",
+    "cloudfront:CreateInvalidation",
+    "cloudfront:TagResource",
+  ];
+  const apiWrites = ["apigateway:PATCH", "apigateway:DELETE", "apigateway:POST", "apigateway:PUT"];
   const stackWrites = [
     "cloudformation:UpdateStack",
     "cloudformation:DeleteStack",
@@ -81,6 +94,21 @@ export function checks(account: string): Check[] {
       ["sts:AssumeRole", "iam:PassRole", "iam:UpdateAssumeRolePolicy"],
       iam(`role/cdk-hnb659fds-deploy-role-${account}-${REGION}`),
     ),
+    // Rexoner's have no project tag; asking to tag one as ours must not help either
+    ...[undefined, tagged("ResourceTag", "rexoner"), tagged("RequestTag", "photochem")].flatMap((context) => [
+      deny(distributionWrites, distribution, context),
+      deny(apiWrites, api, context),
+      deny(apiWrites, `arn:aws:apigateway:${REGION}::/tags/arn%3Aaws%3Aapigateway%3A${REGION}%3A%3A%2Fapis%2Fabc123`, context),
+    ]),
+    // IAM only ever checks this one against "*"
+    deny(["cloudfront:CreateDistribution"], "*"),
+    deny(["cloudfront:CreateDistribution"], "*", tagged("RequestTag", "rexoner")),
+    deny(["apigateway:POST"], `arn:aws:apigateway:${REGION}::/apis`),
+    // it can't be tagged, so no deploy may touch any
+    deny(
+      ["cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl"],
+      `arn:aws:cloudfront::${account}:origin-access-control/E123`,
+    ),
     // photochem's own guard rails
     deny(stackWrites, arn("cloudformation", "stack/PhotochemShared/1")),
     deny(["iam:CreatePolicyVersion", "iam:DeletePolicy"], iam(`policy/${BOUNDARY_NAME}`)),
@@ -106,6 +134,31 @@ export function checks(account: string): Check[] {
       ["iam:CreateRole", "iam:PutRolePolicy"],
       iam("role/photochem-pr-1-health"),
       boundary,
+    ),
+    allow(
+      role.cdkExec,
+      ["cloudfront:CreateDistribution"],
+      "*",
+      tagged("RequestTag", "photochem"),
+    ),
+    allow(
+      role.cdkExec,
+      ["apigateway:POST"],
+      `arn:aws:apigateway:${REGION}::/apis`,
+      tagged("RequestTag", "photochem"),
+    ),
+    allow(role.cdkExec, distributionWrites, distribution, tagged("ResourceTag", "photochem")),
+    allow(role.cdkExec, apiWrites, api, tagged("ResourceTag", "photochem")),
+    allow(
+      role.github,
+      ["cloudfront:CreateInvalidation"],
+      distribution,
+      tagged("ResourceTag", "photochem"),
+    ),
+    allow(
+      role.github,
+      ["s3:PutObject", "s3:DeleteObject"],
+      `arn:aws:s3:::${webBucketName("pr-1", account)}/index.html`,
     ),
     allow(role.cdkExec, ["iam:PassRole"], iam("role/photochem-pr-1-health")),
     allow(

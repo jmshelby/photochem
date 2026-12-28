@@ -9,6 +9,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import type { Construct } from "constructs";
 import { BOUNDARY_NAME } from "./config.js";
+import { Web } from "./web.js";
 
 interface Index {
   name: string;
@@ -86,6 +87,7 @@ export class StageStack extends Stack {
       timeout: Duration;
       tablePolicy: iam.PolicyStatement;
       retryAttempts?: number;
+      concurrency?: number;
     }) => {
       const logGroup = new logs.LogGroup(this, `${id}Logs`, {
         logGroupName: `/aws/lambda/${name}-${fn}`,
@@ -110,7 +112,7 @@ export class StageStack extends Stack {
         memorySize: 1769, // one full CPU
         timeout: opts.timeout,
         // the account's 1,000 are shared with Rexoner
-        reservedConcurrentExecutions: 2,
+        reservedConcurrentExecutions: opts.concurrency ?? 2,
         retryAttempts: opts.retryAttempts,
         environment: { PHOTOCHEM_STAGE: stage },
         role,
@@ -179,6 +181,23 @@ export class StageStack extends Stack {
         ],
       });
     }
+
+    const api = javaFunction("Api", "api", {
+      description: "The app's API, and its photos, fetched from the listing site",
+      handler: "photochem.aws.handlers.api",
+      timeout: Duration.seconds(20),
+      tablePolicy: new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+        resources: [table.tableArn, `${table.tableArn}/index/*`],
+      }),
+      // a comparison is one call and two photos at once
+      concurrency: 10,
+    });
+    Validations.of(api.lambda.role!).acknowledge({
+      id: "AwsSolutions-IAM5",
+      reason: "The only wildcard is the stage table's own indexes, which the API queries",
+    });
+    new Web(this, "Web", { stage, account: env.account, isProd, api });
 
     new CfnOutput(this, "TableName", { value: table.tableName });
   }

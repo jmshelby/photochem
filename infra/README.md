@@ -17,6 +17,10 @@ npm test && npm run typecheck && npm run synth   # no AWS credentials needed
 `PhotochemShared` is in the app only when no stage is given, so workflows, which always pass `-c stage=<stage>`, never see it. A
 stage needs the backend's jar (`clojure -T:build uber` in `backend/`); `-c withoutJar=true` synthesizes without it.
 
+Every stage has one address, on CloudFront: the `Url` output of its stack, which the deploy also posts on the PR. The deploy uploads
+the UI to the stage's bucket after the stack is up (`.github/actions/deploy-stage`). A new preview has no homes; crawl Parker with
+`{"source": "realtor", "region": "parker"}` as below (about 30 seconds).
+
 To look at a stage:
 
 ```sh
@@ -75,4 +79,6 @@ region = us-east-1
 
 `lib/boundary.ts` lists everything a stage may touch, by name. To add a service, extend it, redeploy `PhotochemShared` as above, add
 cases to `scripts/check-isolation.ts` and run it. A service whose ARNs don't carry the resource's name (CloudFront, API
-Gateway, event source mappings) needs a condition on the `project=photochem` tag instead.
+Gateway, event source mappings) needs a condition on the `project=photochem` tag instead. Rexoner's resources have no `project` tag,
+so an untagged resource must be refused, for tagging too. What can't be tagged, such as CloudFront's origin access control, belongs in
+`PhotochemShared`.

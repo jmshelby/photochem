@@ -72,8 +72,11 @@ Model classification, a custom domain, accounts and logins, an admin UI.
 6. A preview stage gets its own working link, posted on the PR, and closing the PR removes everything behind it.
 7. The ported API test suite (`test/photochem/api_test.clj`) passes against the local emulator.
 
-## Measured (fill in when done)
+## Measured
 
-- p95 `next` / `answer`: …
-- Cold start: …
-- First view of a photo, and a cached one: …
+On the preview of the PR, 2026-12-28: Parker (394 comparable homes), 25 comparisons at iPhone size, from Denver.
+
+- `next`: median 125 ms, p90 220 ms, slowest of 27 528 ms. `answer`: median 114 ms, p90 190 ms, slowest of 25 206 ms.
+- Cold start: SnapStart restores in 0.4 to 1.2 s.
+- First view of a photo: median 0.68 s, slowest 1.6 s. A cached one: under 0.1 s. Median size 168 KB.
+- From a tap to the next pair on screen: median 1.0 s, nearly all of it the photos' first view.

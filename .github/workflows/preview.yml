@@ -37,10 +37,11 @@ jobs:
       - name: Comment on the PR
         run: |
           gh pr comment "$NUMBER" --edit-last --create-if-none --body \
-            "Preview stage \`$STAGE\` is deployed from $SHA and healthy. Closing this PR destroys it and its data."
+            "Preview stage \`$STAGE\` is deployed from $SHA and healthy: $URL. It has no homes until [its crawler is invoked](https://github.com/$GITHUB_REPOSITORY/blob/master/infra/README.md). Closing this PR destroys it and its data."
         env:
           NUMBER: ${{ github.event.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.deploy.outputs.url }}
 
   destroy:
     if: >-
@@ -57,6 +58,11 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
+      # CloudFormation only deletes an empty bucket. A stage whose deploy failed may not have one
+      - name: Empty the UI's bucket
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          aws s3 rm "s3://photochem-$STAGE-web-$account" --recursive --only-show-errors || echo "Nothing to empty"
       - run: npx cdk destroy "Photochem-$STAGE" -c "stage=$STAGE" -c withoutJar=true --force
         working-directory: infra
       - run: gh pr comment "$NUMBER" --edit-last --create-if-none --body "Preview stage \`$STAGE\` was destroyed, with its data."

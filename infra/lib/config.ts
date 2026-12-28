@@ -11,3 +11,11 @@ export const GITHUB_OIDC_SUBJECTS = [
   "repo:jmshelby/photochem:pull_request",
   "repo:jmshelby/photochem:ref:refs/heads/master",
 ];
+
+/** SSM parameters PhotochemShared writes for the stages, so there are no CloudFormation exports. */
+export const SHARED_PARAMS = {
+  originAccessControlId: "/photochem/shared/originAccessControlId",
+};
+
+/** Bucket names are global, hence the account. */
+export const webBucketName = (stage: string, account: string) => `photochem-${stage}-web-${account}`;

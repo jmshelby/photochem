@@ -15,7 +15,8 @@
         :allowed-origins ["http://localhost:8280" "http://localhost:8080"]}
  ;; how workers (possibly on other machines) reach the API to fetch photo bytes
  :internal-api-url #or [#env INTERNAL_API_URL "http://localhost:8080"]
- :visitor {:secret #or [#env VISITOR_SECRET "dev-only-secret-change-me"]}
+ ;; what the API may fetch photos from, subdomains included
+ :photos {:hosts ["rdcpix.com"] :size :large :timeout-ms 10000}
 
  :crawl {:user-agent "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
          ;; requests per second, per host

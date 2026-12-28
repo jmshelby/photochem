@@ -18,6 +18,17 @@
 (defn put-setting! [store setting-name m] (client/put! store (merge m (k/setting setting-name))))
 (defn delete-setting! [store setting-name] (client/delete! store (k/setting setting-name)))
 
+(defn visitor-secret!
+  "What this stage signs visitor ids with. Made with generate the first time anyone asks, and the
+   same for everyone from then on."
+  [store generate]
+  (let [stored #(:value (get-setting store "visitor-secret"))]
+    (or (stored)
+        (do (try (client/put! store (assoc (k/setting "visitor-secret") :value (generate)) {:if [:not-exists :PK]})
+                 (catch clojure.lang.ExceptionInfo e
+                   (when-not (client/conflict? e) (throw e))))
+            (stored)))))
+
 ;; ------------------------------------------------------------------ properties and photos
 
 (defn property-by-id [store id] (client/get-item store (k/property id)))
@@ -29,6 +40,8 @@
        (remove #(and (:removed_at %) (not with-removed?)))
        (sort-by :position)
        vec))
+
+(defn photo-of [store property-id id] (client/get-item store (k/photo property-id id)))
 
 (defn photo-by-id [store id]
   (when-let [key (first (client/query store (k/photo-id-pk id) {:index "GSI2" :with-keys? true}))]
