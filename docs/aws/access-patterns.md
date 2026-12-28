@@ -53,7 +53,7 @@ Two rules explain most of the table:
 | `pipeline.clj:17`, `cli.clj:103`, `:110` | Promoted classifier | `SETTING#promoted-classifier` | `get-setting`, `put-setting!`, `delete-setting!` |
 | `pipeline.clj:52`, `:87` | Photo count, comparable categories of a home | Query `PROP#<id>` / `PHOTO#` | `property-photos`, 3 |
 | `pipeline.clj:82`, `:83`, `:116` | Store a result, set the active one | `PROP#<id>` / `PHOTO#<id>` | 3 |
-| `pipeline.clj:89` | Update `comparable_categories` | `PROP#<id>` / `META`; GSI1 follows. A re-crawl never writes this field | 3 |
+| `pipeline.clj:89` | Update `comparable_categories` | `PROP#<id>` / `META`; GSI1 follows. Written with the home's photos by every crawl that changes it | `upsert-listing!`, `refresh-comparable!` |
 | `pipeline.clj:99`, `cli.clj:43`, `:78` | Photos by classifier, eval sample, reclassify | `Scan` (admin only) | 5 |
 
 ## Crawling and admin (`crawl/runner.clj`, `admin.clj`, `api/routes.clj`)
