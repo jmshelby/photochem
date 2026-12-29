@@ -19,7 +19,7 @@ later iteration builds on them.
 | 1 | [Foundation](iteration-1-foundation.md) | The DynamoDB store layer runs locally and is proven by integration tests; per-PR preview stages deploy | Done |
 | 2 | [Crawler: continuous listing sync](iteration-2-crawler.md) | Denver metro listings stay current in DynamoDB without anyone running anything | In progress |
 | 3a | [Comparable rooms from tags](iteration-3-photo-download.md#3a-comparable-rooms-from-tags) | Realtor's own room tags make homes comparable, without downloading photos | Done |
-| 4 | [API + UI on CloudFront](iteration-4-api-ui.md) | The whole app works on a phone from a link, comparing tag-decided rooms | In progress |
+| 4 | [API + UI on CloudFront](iteration-4-api-ui.md) | The whole app works on a phone from a link, comparing tag-decided rooms | Done |
 | 3b | [Photo download](iteration-3-photo-download.md) | Every photo is in S3 once | Later, if photos from Realtor turn out too slow or fragile |
 | 5 | [Model classification](iteration-5-classification.md) | Bedrooms, bathrooms and basements get classified by a vision model at a capped cost | Not started |
 | 6 | [Operations and hardening](iteration-6-operations.md) | Alarms, a dashboard, backups tested, a known cost per day | Not started |
