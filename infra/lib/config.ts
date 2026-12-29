@@ -12,9 +12,13 @@ export const GITHUB_OIDC_SUBJECTS = [
   "repo:jmshelby/photochem:ref:refs/heads/master",
 ];
 
+/** Prod's address. jakeshelby.com's DNS stays at GoDaddy, with two CNAMEs for this name. Previews use CloudFront's own. */
+export const PROD_DOMAIN = "photo-chemistry.jakeshelby.com";
+
 /** SSM parameters PhotochemShared writes for the stages, so there are no CloudFormation exports. */
 export const SHARED_PARAMS = {
   originAccessControlId: "/photochem/shared/originAccessControlId",
+  prodCertificateArn: "/photochem/shared/prodCertificateArn",
 };
 
 /** Bucket names are global, hence the account. */

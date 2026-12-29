@@ -7,6 +7,7 @@ import {
   Validations,
 } from "aws-cdk-lib";
 import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as ssm from "aws-cdk-lib/aws-ssm";
@@ -16,6 +17,7 @@ import {
   BOUNDARY_NAME,
   GITHUB_OIDC_HOST,
   GITHUB_OIDC_SUBJECTS,
+  PROD_DOMAIN,
   QUALIFIER,
   SHARED_PARAMS,
   webBucketName,
@@ -122,6 +124,17 @@ export class SharedStack extends Stack {
     new ssm.StringParameter(this, "WebAccessControlId", {
       parameterName: SHARED_PARAMS.originAccessControlId,
       stringValue: accessControl.originAccessControlId,
+    });
+
+    // A deploy that creates it waits until its validation CNAME is at GoDaddy. Leave that record
+    // there: the certificate renews itself with it
+    const certificate = new acm.Certificate(this, "ProdCertificate", {
+      domainName: PROD_DOMAIN,
+      validation: acm.CertificateValidation.fromDns(),
+    });
+    new ssm.StringParameter(this, "ProdCertificateArn", {
+      parameterName: SHARED_PARAMS.prodCertificateArn,
+      stringValue: certificate.certificateArn,
     });
 
     for (const construct of [boundary, admin, deploy]) {
