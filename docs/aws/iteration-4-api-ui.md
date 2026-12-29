@@ -24,7 +24,7 @@ One CloudFront distribution per stage, like Rexoner's `infra/lib/constructs/web.
 
 - **Photos.** `/img/<token>/<side>` during comparisons and `/img/photo/<id>` on results. Only the Lambda knows the source URL.
   Moving to S3 (iteration 3b) changes only what is behind `/img/*`.
-- **Address.** CloudFront's own, one per stage. No custom domain yet.
+- **Address.** CloudFront's own, one per stage. Prod also has [a domain](../../infra/README.md#prods-domain).
 - **Permissions.** CloudFront and API Gateway ARNs carry no name, so the boundary limits them by the `project=photochem` tag. Rexoner's
   resources don't carry a `project` tag, so an untagged resource has to count as not ours.
 - **No origin-verify secret.** Everything the API serves is public anyway, and the throttle also covers direct calls.

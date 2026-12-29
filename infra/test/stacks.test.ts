@@ -227,6 +227,18 @@ describe("stages", () => {
     for (const name of ["Url", "DistributionId", "WebBucket"]) preview.hasOutput(name, {});
   });
 
+  it("give prod its own domain, and previews none", () => {
+    const config = (template: Template) =>
+      Object.values(template.findResources("AWS::CloudFront::Distribution"))[0]!["Properties"].DistributionConfig;
+    expect(config(prod).Aliases).toEqual(["photo-chemistry.jakeshelby.com"]);
+    expect(config(prod).ViewerCertificate).toMatchObject({
+      MinimumProtocolVersion: "TLSv1.2_2021",
+      SslSupportMethod: "sni-only",
+    });
+    expect(config(preview).Aliases).toBeUndefined();
+    expect(config(preview).ViewerCertificate).toBeUndefined();
+  });
+
   it("keep the UI's bucket private and named for the deploy role", () => {
     preview.hasResource("AWS::S3::Bucket", {
       DeletionPolicy: "Delete",

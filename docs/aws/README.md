@@ -43,7 +43,8 @@ Background research:
   built only if the eval or the volume says it's worth it.
 - **App first.** photochem is a prototype, so what matters next is a link people can open. Photos are fetched from Realtor when
   they're first viewed and cached by CloudFront, instead of downloading all of them before the app exists.
-- **Domain.** Stages start on CloudFront's own `*.cloudfront.net` addresses. A custom domain comes later; which one is still TBD.
+- **Domain.** Prod is at `photo-chemistry.jakeshelby.com` for now, a subdomain until the product has a name. Previews stay on
+  CloudFront's own `*.cloudfront.net` addresses.
 
 ## Account and isolation
 

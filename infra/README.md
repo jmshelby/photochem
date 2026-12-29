@@ -75,6 +75,13 @@ role_arn = arn:aws:iam::627931492600:role/photochem-admin
 region = us-east-1
 ```
 
+## Prod's domain
+
+Prod is at `https://photo-chemistry.jakeshelby.com` (`PROD_DOMAIN` in `lib/config.ts`). GoDaddy keeps that domain's DNS, with two
+CNAMEs added by hand: the certificate's validation record, which has to stay for it to renew, and `photo-chemistry`, pointing at
+prod's `Url` output. The certificate is in `PhotochemShared`. To change the name, change `PROD_DOMAIN`, deploy `PhotochemShared` and add
+the new validation record while it waits, then merge, and point the new name at prod.
+
 ## Letting stages use another AWS service
 
 `lib/boundary.ts` lists everything a stage may touch, by name. To add a service, extend it, redeploy `PhotochemShared` as above, add

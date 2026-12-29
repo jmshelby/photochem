@@ -1,13 +1,14 @@
 import { CfnOutput, Duration, Fn, RemovalPolicy, Validations } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import type * as lambda from "aws-cdk-lib/aws-lambda";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
-import { SHARED_PARAMS, webBucketName } from "./config.js";
+import { PROD_DOMAIN, SHARED_PARAMS, webBucketName } from "./config.js";
 
 export interface WebProps {
   readonly stage: string;
@@ -69,6 +70,14 @@ export class Web extends Construct {
     });
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       comment: `photochem ${stage}`,
+      ...(isProd && {
+        domainNames: [PROD_DOMAIN],
+        certificate: acm.Certificate.fromCertificateArn(
+          this,
+          "Certificate",
+          ssm.StringParameter.valueForStringParameter(this, SHARED_PARAMS.prodCertificateArn),
+        ),
+      }),
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       defaultRootObject: "index.html",
@@ -106,10 +115,15 @@ export class Web extends Construct {
       { id: "AwsSolutions-CFR1", reason: "No geo restriction wanted" },
       { id: "AwsSolutions-CFR2", reason: "A WAF's fixed cost isn't worth it for a throttled prototype" },
       { id: "AwsSolutions-CFR3", reason: "Access logs would add a bucket per stage, for a prototype" },
-      { id: "AwsSolutions-CFR4", reason: "CloudFront's own certificate, until there is a custom domain" },
     );
+    if (!isProd) {
+      Validations.of(distribution).acknowledge({
+        id: "AwsSolutions-CFR4",
+        reason: "Previews use CloudFront's own address and certificate",
+      });
+    }
 
-    // read by the deploy workflow
+    // read by the deploy workflow. Url is CloudFront's own on prod too, so its checks don't need GoDaddy
     const output = (name: string, value: string) =>
       new CfnOutput(this, name, { value }).overrideLogicalId(name);
     output("Url", `https://${distribution.distributionDomainName}`);
