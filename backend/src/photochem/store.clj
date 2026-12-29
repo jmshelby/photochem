@@ -311,53 +311,81 @@
   [store {:keys [id pending_comparison_id]}]
   (comparison-by-id store id pending_comparison_id))
 
+(defn queued-comparison
+  "The comparison that will be pending once the pending one is answered, if any."
+  [store {:keys [id queued_comparison_id]}]
+  (comparison-by-id store id queued_comparison_id))
+
+(defn- put-comparison!
+  "Stores pair as a new comparison, under attribute k of its session if condition holds."
+  [store {:keys [visitor_id] sid :id} {:keys [left right] :as pair} k condition]
+  (let [now (timestamp)
+        c (assoc pair :id (u/time-id) :session_id sid :token (u/uuid) :shown_at now)]
+    (client/transact!
+     store
+     [{:update (k/session visitor_id sid)
+       :set {k (:id c) :updated_at now}
+       :append {:shown_photos [(:photo_id left) (:photo_id right)]}
+       :if [:and [:exists :PK] [:not-exists k] condition]}
+      {:put (merge c (k/comparison sid (:id c))) :if [:not-exists :PK]}
+      {:put (assoc (k/token-guard (:token c)) :session_id sid :comparison_id (:id c)) :if [:not-exists :PK]}])
+    c))
+
 (defn add-comparison!
   "Shows a session its next pair, {:key k :left side :right side} with a side being
    {:property_id :photo_id}. If another request already added one, returns that one instead."
-  [store {:keys [visitor_id] :as session} {:keys [left right] :as pair}]
-  (let [now (timestamp)
-        sid (:id session)
-        c (assoc pair :id (u/time-id) :session_id sid :token (u/uuid) :shown_at now)]
-    (try
-      (client/transact!
-       store
-       [{:update (k/session visitor_id sid)
-         :set {:pending_comparison_id (:id c) :updated_at now}
-         :append {:shown_photos [(:photo_id left) (:photo_id right)]}
-         :if [:and [:exists :PK] [:not-exists :pending_comparison_id]]}
-        {:put (merge c (k/comparison sid (:id c))) :if [:not-exists :PK]}
-        {:put (assoc (k/token-guard (:token c)) :session_id sid :comparison_id (:id c)) :if [:not-exists :PK]}])
-      c
-      (catch clojure.lang.ExceptionInfo e
-        (or (when (client/conflict? e)
-              (pending-comparison store (get-session store visitor_id sid)))
-            (throw e))))))
+  [store {:keys [visitor_id id] :as session} pair]
+  (try
+    (put-comparison! store session pair :pending_comparison_id [:not-exists :queued_comparison_id])
+    (catch clojure.lang.ExceptionInfo e
+      (or (when (client/conflict? e)
+            (pending-comparison store (get-session store visitor_id id)))
+          (throw e)))))
+
+(defn queue-comparison!
+  "Prepares the pair after the pending one, so its photos can load early. If another request
+   already did, returns that one instead; nil when the session has moved on."
+  [store {:keys [visitor_id id pending_comparison_id] :as session} pair]
+  (try
+    (put-comparison! store session pair :queued_comparison_id [:= :pending_comparison_id pending_comparison_id])
+    (catch clojure.lang.ExceptionInfo e
+      (when-not (client/conflict? e) (throw e))
+      (let [s (get-session store visitor_id id)]
+        (when (= pending_comparison_id (:pending_comparison_id s))
+          (queued-comparison store s))))))
 
 (defn record-choice!
   "Answers the pending comparison (left, right or skip) and applies changes to the session, such
-   as its new :ratings. Returns :recorded, :duplicate when it was already answered, or :not-found."
-  [store {:keys [visitor_id] :as session} comparison-id choice changes]
-  (let [now (timestamp)
-        sid (:id session)]
-    (try
-      (client/transact!
-       store
-       [{:update (k/comparison sid comparison-id)
-         :set {:choice choice :answered_at now}}
-        ;; only an unanswered comparison is ever pending, so this one check covers both writes
-        {:update (k/session visitor_id sid)
-         :set (assoc changes :updated_at now)
-         :remove [:pending_comparison_id]
-         :add (if (= "skip" choice) {:skips 1} {:comparisons 1})
-         :if [:= :pending_comparison_id comparison-id]}])
-      :recorded
-      (catch clojure.lang.ExceptionInfo e
-        (if-not (client/conflict? e)
-          (throw e)
-          (let [c (comparison-by-id store sid comparison-id)]
-            (cond (nil? c) :not-found
-                  (:choice c) :duplicate
-                  :else (throw e))))))))
+   as its new :ratings. The queued comparison, if any, becomes the pending one. Returns :recorded,
+   :duplicate when it was already answered, or :not-found."
+  [store {:keys [visitor_id] sid :id :as session} comparison-id choice changes]
+  (loop [{queued :queued_comparison_id} session
+         tries 0]
+    (let [now (timestamp)
+          result
+          (try
+            (client/transact!
+             store
+             [{:update (k/comparison sid comparison-id)
+               :set {:choice choice :answered_at now}}
+              ;; only an unanswered comparison is ever pending, so this one check covers both writes
+              {:update (k/session visitor_id sid)
+               :set (cond-> (assoc changes :updated_at now) queued (assoc :pending_comparison_id queued))
+               :remove (if queued [:queued_comparison_id] [:pending_comparison_id])
+               :add (if (= "skip" choice) {:skips 1} {:comparisons 1})
+               :if [:and [:= :pending_comparison_id comparison-id]
+                    (if queued [:= :queued_comparison_id queued] [:not-exists :queued_comparison_id])]}])
+            :recorded
+            (catch clojure.lang.ExceptionInfo e
+              (when-not (client/conflict? e) (throw e))
+              (let [c (comparison-by-id store sid comparison-id)
+                    s (get-session store visitor_id sid)]
+                (cond (:choice c) :duplicate
+                      (or (nil? c) (not= comparison-id (:pending_comparison_id s))) :not-found
+                      ;; one was queued since the session was read
+                      (< tries 5) s
+                      :else (throw e)))))]
+      (if (map? result) (recur result (inc tries)) result))))
 
 (defn session-comparisons
   "Every comparison of a session, in the order shown."

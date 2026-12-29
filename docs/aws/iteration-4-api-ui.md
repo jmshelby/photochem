@@ -50,6 +50,8 @@ One CloudFront distribution per stage, like Rexoner's `infra/lib/constructs/web.
 - **Performance.** A comparison step (answer, next pair, both images) should feel instant on a phone. Suggested target:
   p95 under 300 ms for warm API calls, with images from a CDN edge. Cold starts must not break the flow (SnapStart or
   equivalent, measured).
+- **No waiting between pairs.** `next` also returns the pair after the current one, chosen before the current answer is known, so
+  its photos load early. The UI shows it right after a choice and saves the choice in the background.
 - **Static UI.** The built assets (shadow-cljs release, Leaflet) come from CloudFront. Their names aren't hashed, so browsers
   revalidate them and every deploy invalidates the edge cache.
 - **Not indexed.** Search engines are asked to stay away (`noindex`).
@@ -79,4 +81,5 @@ On the preview of the PR, 2026-12-28: Parker (394 comparable homes), 25 comparis
 - `next`: median 125 ms, p90 220 ms, slowest of 27 528 ms. `answer`: median 114 ms, p90 190 ms, slowest of 25 206 ms.
 - Cold start: SnapStart restores in 0.4 to 1.2 s.
 - First view of a photo: median 0.68 s, slowest 1.6 s. A cached one: under 0.1 s. Median size 168 KB.
-- From a tap to the next pair on screen: median 1.0 s, nearly all of it the photos' first view.
+- From a tap to the next pair on screen: median 1.0 s, nearly all of it the photos' first view. Since the next pair loads early:
+  0.27 s when the visitor looks at a pair for a second or more (0.25 s of it is the highlight), 0.42 s when they don't look at all.

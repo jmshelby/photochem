@@ -36,6 +36,7 @@ Two rules explain most of the table:
 | `:117`, `:197`, `:200` | Comparable photo, exterior photo of a home | Query `PROP#<id>` / `PHOTO#`, filtered in code (at most about 20) | `property-photos`, 4 |
 | `:139` | Pending comparison | `SESS#<session>` / `CMP#<id>` | `pending-comparison` |
 | `:162`, `:163` | Add a comparison | One transaction with the session and the `TOKEN#` guard | `add-comparison!` |
+| new | Queue the comparison after the pending one, so its photos load early | Same transaction, conditioned on the pending comparison | `queue-comparison!` |
 | `:173`, `:177`, `:186` | Answer it, once | One transaction, conditioned on the session's pending comparison | `record-choice!` |
 | `:206` | All answers of a session | Query `SESS#<session>` / `CMP#` | `session-comparisons` |
 | `:225` | Property for a result card | `PROP#<id>` / `META` | `property-by-id` |

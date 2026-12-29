@@ -72,6 +72,7 @@
           sid (get-in created [:json :session_id])
           at (fn [& more] (apply str "/api/sessions/" sid more))
           bodies (atom [])
+          previous (atom nil)
           next! (fn [] (let [r (call :get (at "/next") :token token-a)] (swap! bodies conj (:body r)) (:json r)))]
       (is (= 201 (:statusCode created)))
       (is (= 8 (get-in created [:json :pool_size])))
@@ -92,6 +93,8 @@
           (let [url (at "/comparisons/" (:comparison_id n))
                 a1 (call :post url :token token-a :body {:choice "left"})
                 a2 (call :post url :token token-a :body {:choice "right"})]
+            (is (:upcoming n))
+            (is (= 200 (:statusCode (call :get (get-in n [:upcoming :left :img])))) "its photos can load early")
             (is (= 1 (get-in a1 [:json :comparisons])))
             (is (true? (get-in a2 [:json :duplicate])) "a double tap changes nothing")
             (is (= 400 (:statusCode (call :post url :token token-a :body {:choice "maybe"}))))
@@ -106,6 +109,9 @@
           (let [n (next!)]
             (when (and (not (:done n)) (< i 200))
               (is (not= (:left n) (:right n)))
+              (when-let [u (:upcoming @previous)]
+                (is (= (:comparison_id u) (:comparison_id n)) "what was announced comes next"))
+              (reset! previous n)
               (call :post (at "/comparisons/" (:comparison_id n))
                     :token token-a :body {:choice (if (even? i) "left" "right")})
               (recur (inc i)))))

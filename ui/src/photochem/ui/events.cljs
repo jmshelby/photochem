@@ -27,7 +27,7 @@
 (rf/reg-event-fx ::navigated
   (fn [{:keys [db]} [_ hash]]
     (let [route (parse-hash hash)]
-      {:db (assoc db :route route :error nil)
+      {:db (assoc (dissoc db :chosen :saving :finish-after-saving) :route route :error nil)
        :fx [(case (:page route)
               :home [:dispatch [::load-sessions]]
               :new [:dispatch [::load-areas]]
@@ -121,39 +121,82 @@
 
 ;; ---------------------------------------------------------------- comparing
 
-(defn preload! [{:keys [left right]}]
-  (doseq [u [(:img left) (:img right)] :when u]
-    (set! (.-src (js/Image.)) u)))
+;; The server sends the pair after the current one along as :upcoming, so its photos load while the
+;; visitor looks at the current pair and a choice shows them at once. :saving is true from sending
+;; a choice until the server's next pair is here; what the visitor does meanwhile waits for it.
+
+(def confirm-ms
+  "How long a choice stays highlighted. Taps are ignored meanwhile, so a double tap can't answer
+   the next pair unseen."
+  250)
+
+(rf/reg-fx :preload
+  (fn [{:keys [left right]}]
+    (doseq [u [(:img left) (:img right)] :when u]
+      (set! (.-src (js/Image.)) u))))
+
+(defn- reset-compare [db] (dissoc db :chosen :saving :finish-after-saving))
 
 (rf/reg-event-fx ::load-next
   (fn [{:keys [db]} [_ id]]
     {:db (assoc db :loading-next true)
      :fetch {:url (str "/api/sessions/" id "/next") :on-success [::next-loaded id] :on-failure [::failed]}}))
 
+(defn- save-choice
+  "Effects that send the choice made for the pair on screen."
+  [{:keys [compare chosen] :as db}]
+  (let [{:keys [session comparison_id]} compare]
+    {:db (assoc db :saving true)
+     :fetch {:method :post :url (str "/api/sessions/" session "/comparisons/" comparison_id)
+             :body {:choice (name chosen)}
+             :on-success [::answered session] :on-failure [::answer-failed session]}
+     :dispatch-later {:ms confirm-ms :dispatch [::advance comparison_id]}}))
+
 (rf/reg-event-fx ::next-loaded
   (fn [{:keys [db]} [_ id c]]
-    (preload! c)
-    (if (:done c)
-      {:db (assoc db :loading-next false :compare (assoc c :session id))}
-      {:db (assoc db :loading-next false :compare (assoc c :session id) :chosen nil)})))
+    (let [same? (and (:comparison_id c) (= (:comparison_id c) (get-in db [:compare :comparison_id])))
+          db' (cond-> (assoc db :loading-next false :saving false :compare (assoc c :session id))
+                (not same?) (dissoc :chosen))]
+      (cond
+        ;; the visitor went elsewhere
+        (not= {:page :compare :id id} (:route db)) {:db (reset-compare (assoc db :loading-next false))}
+        (:finish-after-saving db) {:db (reset-compare db') :dispatch [::finish id]}
+        ;; chosen while the last choice was being saved
+        (:chosen db') (assoc (save-choice db') :preload (:upcoming c))
+        :else {:db db' :fx [[:preload c] [:preload (:upcoming c)]]}))))
 
 (rf/reg-event-fx ::choose
   (fn [{:keys [db]} [_ choice]]
-    (let [{:keys [session comparison_id done]} (:compare db)]
-      (when (and comparison_id (not done) (not (:chosen db)))
-        {:db (assoc db :chosen choice)
-         :fetch {:method :post :url (str "/api/sessions/" session "/comparisons/" comparison_id)
-                 :body {:choice (name choice)}
-                 :on-success [::answered session] :on-failure [::failed]}}))))
+    (let [{:keys [comparison_id done]} (:compare db)]
+      (when (and comparison_id (not done) (not (:chosen db)) (not (:finish-after-saving db)))
+        (let [db (assoc db :chosen choice)]
+          (if (:saving db) {:db db} (save-choice db)))))))
+
+(rf/reg-event-db ::advance
+  (fn [{:keys [compare] :as db} [_ comparison-id]]
+    (if (and (= comparison-id (:comparison_id compare)) (:chosen db) (:upcoming compare))
+      (-> db
+          (assoc :compare (assoc (:upcoming compare) :session (:session compare)))
+          (dissoc :chosen))
+      db)))
 
 (rf/reg-event-fx ::answered
   (fn [_ [_ session]] {:dispatch [::load-next session]}))
 
+(rf/reg-event-fx ::answer-failed
+  (fn [{:keys [db]} [_ session error]]
+    ;; back to the pair the server is waiting on
+    {:db (assoc (reset-compare db) :compare nil :busy false)
+     :fx [[:dispatch [::failed error]] [:dispatch [::load-next session]]]}))
+
 (rf/reg-event-fx ::finish
   (fn [{:keys [db]} [_ id]]
-    {:db (assoc db :busy true)
-     :fetch {:method :post :url (str "/api/sessions/" id "/finish")
-             :on-success [::finished id] :on-failure [::failed]}}))
+    (if (:saving db)
+      ;; the last choice counts too
+      {:db (assoc db :busy true :finish-after-saving true)}
+      {:db (assoc db :busy true)
+       :fetch {:method :post :url (str "/api/sessions/" id "/finish")
+               :on-success [::finished id] :on-failure [::failed]}})))
 
 (rf/reg-event-fx ::finished
   (fn [{:keys [db]} [_ id r]]
