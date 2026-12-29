@@ -50,6 +50,8 @@ One CloudFront distribution per stage, like Rexoner's `infra/lib/constructs/web.
 - **Performance.** A comparison step (answer, next pair, both images) should feel instant on a phone. Suggested target:
   p95 under 300 ms for warm API calls, with images from a CDN edge. Cold starts must not break the flow (SnapStart or
   equivalent, measured).
+- **No waiting between pairs.** `next` also returns the pair after the current one, chosen before the current answer is known, so
+  its photos load early. The UI shows it right after a choice and saves the choice in the background.
 - **Static UI.** The built assets (shadow-cljs release, Leaflet) come from CloudFront. Their names aren't hashed, so browsers
   revalidate them and every deploy invalidates the edge cache.
 - **Not indexed.** Search engines are asked to stay away (`noindex`).

@@ -104,7 +104,7 @@
     (when (seq pool) (nth pool (.nextInt rng (count pool))))))
 
 (defn- choose-photos
-  "The next pair with a photo each, or nil when no valid pair remains."
+  "A pair to show in session state s, with a photo each, or nil when no valid pair remains."
   [store cfg s]
   (let [rng (Random. (+ (:seed s) (:comparisons s) (:skips s)))
         shown (set (:shown_photos s))
@@ -125,21 +125,7 @@
    :category_label (str/lower-case (tax/category-labels key key))
    :left {:img (str "/img/" token "/left")}
    :right {:img (str "/img/" token "/right")}
-   :number (inc (:comparisons s))
    :progress (progress cfg s)})
-
-(defn next-comparison!
-  "The comparison waiting for an answer, if there is one, so a refresh shows the same photos.
-   Otherwise the next one. {:done true} once the ranking has settled or no valid pair remains."
-  [store cfg visitor-id session-id]
-  (let [s (get-session store visitor-id session-id)]
-    (if-let [pending (store/pending-comparison store s)]
-      (public-comparison cfg s pending)
-      (if (or (= "finished" (:status s)) (done? cfg s))
-        {:done true :progress 1.0}
-        (if-let [pair (choose-photos store cfg s)]
-          (public-comparison cfg s (store/add-comparison! store s pair))
-          {:done true :progress (progress cfg s)})))))
 
 (defn- changes-for [s {:keys [left right key]} choice]
   (let [a (:property_id left)
@@ -150,6 +136,46 @@
                 "right" (ranking/update-pair ratings b a)
                 "skip" ratings)
      :recent (vec (take-last 20 (conj (vec (:recent s)) {:a a :b b :key key})))}))
+
+(defn- after-choice [s comparison choice]
+  (-> (merge s (changes-for s comparison choice))
+      (update (if (= "skip" choice) :skips :comparisons) inc)))
+
+(defn- upcoming!
+  "The comparison to show after pending, chosen before its answer is known: the answer changes the
+   ratings a little, and waiting for it would mean waiting for photos after every choice. Nil when
+   the answer could be the last one needed."
+  [store cfg s pending]
+  (or (store/queued-comparison store s)
+      (when-not (some #(done? cfg (after-choice s pending %)) ["left" "right"])
+        (when-let [pair (choose-photos store cfg (after-choice s pending "skip"))]
+          (store/queue-comparison! store s pair)))))
+
+(defn- with-pending
+  "Session s as it is with comparison c shown."
+  [s {:keys [id left right]}]
+  (-> s
+      (assoc :pending_comparison_id id)
+      (update :shown_photos into [(:photo_id left) (:photo_id right)])))
+
+(defn next-comparison!
+  "The comparison waiting for an answer, if there is one, so a refresh shows the same photos.
+   Otherwise the next one. With the one after it as :upcoming, so the UI can load its photos early.
+   {:done true} once the ranking has settled or no valid pair remains."
+  [store cfg visitor-id session-id]
+  (let [s (get-session store visitor-id session-id)
+        pending (store/pending-comparison store s)
+        show (fn [s c]
+               (let [upcoming (upcoming! store cfg s c)]
+                 (cond-> (public-comparison cfg s c)
+                   upcoming (assoc :upcoming (public-comparison cfg s upcoming)))))]
+    (cond
+      pending (show s pending)
+      (or (= "finished" (:status s)) (done? cfg s)) {:done true :progress 1.0}
+      :else (if-let [pair (choose-photos store cfg s)]
+              (let [c (store/add-comparison! store s pair)]
+                (show (with-pending s c) c))
+              {:done true :progress (progress cfg s)}))))
 
 (defn answer!
   "Records a choice (left, right or skip). Answering twice changes nothing."
@@ -162,8 +188,7 @@
     (case (store/record-choice! store s comparison-id choice (or changes {}))
       :not-found (throw (http-error 404 "Comparison not found"))
       :duplicate {:ok true :duplicate true :progress (progress cfg s)}
-      :recorded (let [s' (cond-> (merge s changes)
-                           (not= "skip" choice) (update :comparisons inc))]
+      :recorded (let [s' (after-choice s pending choice)]
                   {:ok true :progress (progress cfg s') :comparisons (:comparisons s') :done (done? cfg s')}))))
 
 (defn comparison-photo
